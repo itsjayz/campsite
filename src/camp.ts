@@ -41,6 +41,10 @@ export class CampState {
   setup = 0
 
   private satAt = -5
+  // Set from the sky each frame. Sleep is for the dark.
+  dark = false
+  sleptAt = -99
+  private wokeAt = -99
   private morningChai = false
   // How far the sunrise has put the fire out. One fire per sunrise: anything
   // lit afterwards burns as usual.
@@ -71,7 +75,7 @@ export class CampState {
     return i === 0 ? this.berries > 0 : i === 1 && this.mushrooms > 0
   }
   kitchen(w: Walk) {
-    if (this.panel) return
+    if (this.panel || w.asleep) return
     if (w.seated) return this.say('Stand up beside the fire to cook.')
     if (this.setup !== 4 || !this.atCamp(w))
       return this.say('Cook beside your campfire.')
@@ -179,6 +183,12 @@ export class CampState {
   hint(w: Walk) {
     if (this.panel) return ''
     if (this.notice) return this.notice
+    if (w.asleep)
+      return !this.dark
+        ? 'E  ·  Wake up'
+        : this.time - this.sleptAt > 2 && this.time - this.sleptAt < 7
+          ? 'E  ·  Wake up'
+          : ''
     if (w.seated) {
       if (this.instrument === 'guitar')
         return '1 – 5 · Notes　　 I · Bansuri　　 Esc · Stand'
@@ -189,7 +199,9 @@ export class CampState {
       return this.time - this.satAt > 3 || this.time - this.lastSip < 2.4
         ? ''
         : (this.kettle === 'poured' ? 'E  ·  Sip chai     /     ' : '') +
-            'I  ·  Guitar     /     Esc  ·  Stand'
+            'I  ·  Guitar     /     ' +
+            (this.canSleep(w) ? 'Z  ·  Sleep     /     ' : '') +
+            'Esc  ·  Stand'
     }
     const i = this.nearby(w)
     if (i >= 0)
@@ -198,8 +210,10 @@ export class CampState {
         : 'E  ·  Collect ' + finds[i].kind
     if (w.available) return 'E  ·  Set down pack in the ' + w.available
     if (this.atCamp(w)) {
-      if (this.setup < 4) return 'E  ·  ' + tasks[this.setup]
-      const rest = w.nearChair ? '     /     R  ·  Rest' : ''
+      const bed =
+        this.canSleep(w) && w.nearTent ? '     /     Z  ·  Sleep' : ''
+      if (this.setup < 4) return 'E  ·  ' + tasks[this.setup] + bed
+      const rest = (w.nearChair ? '     /     R  ·  Rest' : '') + bed
       // Daylight needs no fire, so nothing nags for one.
       if (!this.fire && !this.wood && this.sunOut)
         return rest.replace(/^[\s/]+/, '')
@@ -229,8 +243,9 @@ export class CampState {
         )
       if (this.kettle === 'heating') return 'Chai is simmering…' + rest
       if (this.kettle === 'ready') return 'E  ·  Pour chai'
-      if (w.nearChair) return 'E  ·  Sit by the fire     /     K  ·  Cook'
-      return 'K  ·  Cook     /     Walk over to the chair'
+      if (w.nearChair)
+        return 'E  ·  Sit by the fire     /     K  ·  Cook' + bed
+      return 'K  ·  Cook     /     Walk over to the chair' + bed
     }
     const here = this.time - this.arrivedAt
     if (here < 6)
@@ -266,9 +281,35 @@ export class CampState {
     this.note = index
     return true
   }
+  canSleep(w: Walk) {
+    return this.dark && this.setup >= 3 && this.atCamp(w) && !this.panel
+  }
+  sleep(w: Walk) {
+    if (!this.canSleep(w) || !w.sleep()) return
+    this.sleptAt = this.time
+    this.instrument = null
+    this.until = 0
+  }
+  wake(w: Walk) {
+    if (!w.wake()) return
+    this.wokeAt = this.time
+    this.until = 0
+    this.say(this.dark ? 'Still dark out' : 'Good morning', 1.8)
+  }
+  // The tent door: 0 open, 1 zipped shut.
+  door(w: Walk) {
+    const k = w.asleep
+      ? (this.time - this.sleptAt) / 0.9
+      : 1 - (this.time - this.wokeAt) / 0.6
+    return Math.max(0, Math.min(1, k))
+  }
+  // The lantern inside goes out once the camper has settled.
+  get lampOut() {
+    return Math.max(0, Math.min(1, (this.time - this.sleptAt - 5) / 3))
+  }
   // A new day empties the old cup, so there is chai to brew at sunrise.
   freshen(w: Walk) {
-    if (this.morningChai || w.seated || this.kettle !== 'poured') return
+    if (this.morningChai || w.settled || this.kettle !== 'poured') return
     // It takes a fire lit after sunrise.
     if (!this.sunOut || this.fire !== 3) return
     if (this.pour > 0) return
@@ -302,7 +343,7 @@ export class CampState {
     this.morningChai = false
   }
   rest(w: Walk) {
-    if (this.panel || this.setup < 4 || !w.nearChair || w.seated) return
+    if (this.panel || this.setup < 4 || !w.nearChair || w.settled) return
     w.sit()
     this.satAt = this.time
     this.lastSip = this.time - 2.5
@@ -310,6 +351,7 @@ export class CampState {
   }
   interact(w: Walk) {
     if (this.panel) return
+    if (w.asleep) return this.wake(w)
     this.until = 0
     if (w.seated) {
       if (this.kettle !== 'poured') {

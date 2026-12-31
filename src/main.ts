@@ -436,7 +436,7 @@ class Camp extends Phaser.Scene {
             .setPosition(feet[i].x - PATCH.w / 2, feet[i].y - PATCH.h + 16)
             .setDepth(feet[i].y + 0.5)
             .setVisible(
-              arrival.done && (i ? pet.image.visible : !walk.seated),
+              arrival.done && (i ? pet.image.visible : !walk.settled),
             ),
         )
       }
@@ -605,6 +605,7 @@ class Camp extends Phaser.Scene {
         else if (arrival.playing && code === 'Escape') finish(true)
         return
       }
+      if (walk.asleep) return ui.key(code)
       if (code === 'KeyT') torch.toggle()
       if (code === 'KeyP' && !this.state.panel && !actions.busy) {
         if (walk.fetch) return
@@ -753,6 +754,7 @@ class Camp extends Phaser.Scene {
       ui.update()
     }
 
+    let wasAsleep = false
     this.drawWalk = (dt) => {
       if (!arrival.done) return stage(dt)
       if (!walk.seated) this.state.instrument = null
@@ -764,7 +766,8 @@ class Camp extends Phaser.Scene {
         held('KeyS', 'ArrowDown') -
         held('KeyW', 'ArrowUp') +
         (pad?.stick.y ?? 0)
-      const { dawn } = this.evening
+      const { dawn, sky } = this.evening
+      this.state.dark = sky.night > 0.5
       if (dawn) this.state.settleFire(dawn.embers)
       if (dawn && dawn.age >= sunUp) {
         this.state.freshen(walk)
@@ -775,11 +778,19 @@ class Camp extends Phaser.Scene {
             this.state.say('First sunrise of 2027', 5)
         }
       }
+      if (walk.asleep && !actions.busy && (x || y)) this.state.wake(walk)
       walk.greet(dt, () => this.ambience.barkAtEdge())
+      walk.guardTent(dt)
+      if (walk.asleep !== wasAsleep) {
+        wasAsleep = walk.asleep
+        this.ambience.zip(wasAsleep)
+        world.invalidate()
+      }
       for (let remaining = dt; remaining > 0; remaining -= 1 / 60) {
         const step = Math.min(remaining, 1 / 60)
         if (actions.gesture === 'rocket' || actions.gesture === 'match')
           continue
+        if (walk.asleep) break
         if (actions.anchor && !walk.seated && (actions.busy || (!x && !y)))
           walk.watchCamp(step, actions.anchor)
         else if (!actions.busy)
@@ -792,12 +803,21 @@ class Camp extends Phaser.Scene {
       const p = walk.player
       const feet = projected(p)
       if (walk.site && !showCamp)
-        showCamp = campsite(world, this.state, walk.site, actions)
-      showCamp?.update(walk.seated, walk.greeting === null)
+        showCamp = campsite(
+          world,
+          this.state,
+          walk.site,
+          actions,
+          walk,
+          () => this.evening.sky.night,
+        )
+      showCamp?.update()
       trees(dt, feet, projected(walk.dog), this.evening.sky.night)
-      person.image.setVisible(!walk.seated)
+      person.image.setVisible(!walk.settled)
       // Resting, the dog lies down in the camp's own drawing.
-      pet.image.setVisible(walk.greeting !== null || !walk.seated)
+      pet.image.setVisible(
+        walk.greeting !== null || (walk.asleep ? !walk.curled : !walk.seated),
+      )
       person.moveTo(feet)
       pet.moveTo(projected(walk.dog))
       showForage(
@@ -806,19 +826,19 @@ class Camp extends Phaser.Scene {
       )
       this.ambience.update(walk, this.state, this.evening, gust)
       const easing = 1 - Math.exp(-dt * 9)
-      const focus = walk.seated && walk.site ? walk.site : (actions.anchor ?? p)
+      const focus = walk.settled && walk.site ? walk.site : (actions.anchor ?? p)
       // Keep both the moon path and the central shell inside a 9:16 crop.
       const targetX = focus.x + (portraitCamp && walk.seated ? 51 : 0)
       center.x += (targetX - center.x) * (snap ? 1 : easing)
       // Ease the framing uphill on open ground. Both pitch and zoom stay fixed.
       const t = Math.min(1, Math.max(0, (510 - focus.y) / 305))
       const lead = 28 + 168 * t * t * (3 - 2 * t)
-      const targetY = walk.seated
+      const targetY = walk.settled
         ? Math.max(6, focus.y - 200)
         : Math.max(48, projected(focus, true).y - lead)
       center.y +=
         (targetY - center.y) *
-        (snap ? 1 : walk.seated ? 1 - Math.exp(-dt * 2.3) : easing)
+        (snap ? 1 : walk.settled ? 1 - Math.exp(-dt * 2.3) : easing)
       snap = false
       world.frameView({ x: Math.round(center.x), y: Math.round(center.y) })
       torch.update(dt, p.heading)

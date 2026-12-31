@@ -72,6 +72,19 @@ export class CampActions {
     this.anchor = { x: this.walk.player.x, y: this.walk.player.y }
     this.add(lighting ? 'match' : 'rocket', 0, 0, face, touch)
   }
+  // Walk to the tent, crawl in and zip the door.
+  sleep() {
+    const w = this.walk,
+      s = this.state
+    if (this.busy || s.panel || w.asleep) return
+    if (!s.dark) return s.say('The sun is up. The bed can wait.')
+    if (!w.site || s.setup < 3)
+      return s.say('Pitch the tent and unroll the bedding to sleep.')
+    if (!s.atCamp(w)) return s.say('Your bed is back at camp.')
+    w.stand()
+    this.anchor = w.site
+    this.add('bed', -30, -38, -1, () => s.sleep(w))
+  }
   cook(i: number) {
     const s = this.state
     if (s.panel !== 'cook' || this.busy || !this.walk.site) return
@@ -88,7 +101,7 @@ export class CampActions {
       s = this.state
     if (this.busy || s.panel) return
     const act = () => s.interact(w)
-    if (w.seated || s.nearby(w) >= 0) return act()
+    if (w.settled || s.nearby(w) >= 0) return act()
     if (w.available) {
       const site = { x: Math.round(w.player.x), y: Math.round(w.player.y) }
       this.anchor = site
@@ -130,7 +143,7 @@ export class CampActions {
         ((this.state.panel === 'fire' ? 1 : 0) - this.knee) *
         Math.min(1, dt * 14)
       if (this.knee < 0.02) this.knee = 0
-      if (p.moving || this.walk.seated) this.anchor = undefined
+      if (p.moving || this.walk.settled) this.anchor = undefined
       return
     }
     const d = distance(p, job.target)

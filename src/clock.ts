@@ -2,6 +2,8 @@ import { capture } from './capture.ts'
 import { sunriseAt, type Dawn } from './sunrise.ts'
 export const midnight = Date.parse('2027-01-01T00:00:00+05:30')
 export const duration = 300
+// Anyone arriving after this finds a quiet mountain instead of a late show.
+export const lastShow = Date.parse('2027-01-01T05:30:00+05:30')
 export type Mode = 'rehearsal' | 'live'
 export type Timing = { mode: Mode; target: number }
 
@@ -30,7 +32,10 @@ export function startClock(now: number, live = true): Timing {
     : { mode: 'rehearsal', target: now + 100000 }
 }
 export function entryClock(now: number): Timing {
-  return { mode: 'live', target: Math.max(midnight, now) }
+  return {
+    mode: 'live',
+    target: now < lastShow ? Math.max(midnight, now) : midnight,
+  }
 }
 export class Evening {
   clock: Timing

@@ -323,6 +323,21 @@ export class Soundscape {
     breath.stop(t + 1.3)
     o.onended = done
   }
+  // The tent zip, a run of small teeth, and the rustle of the bag.
+  zip(closing: boolean) {
+    if (!this.context || this.muted || document.hidden) return
+    for (let i = 0; i < 9; i++)
+      this.pulse(
+        'bandpass',
+        (closing ? 1900 : 2900) + (closing ? 130 : -130) * i,
+        0.075,
+        -0.3,
+        0.004,
+        0.05,
+        0.08 + i * 0.062,
+      )
+    this.pulse('bandpass', 900, 0.06, -0.3, 0.09, 0.5, closing ? 0.7 : 0)
+  }
   // Three simple calls: a falling whistle, a quick trill and a two-note song.
   private song(level: number) {
     const c = this.context!
@@ -469,6 +484,8 @@ export class Soundscape {
     this.nextMix = now + 0.04
     const p = w.player,
       t = state.time
+    // Canvas walls take the edge off everything outside.
+    const hush = w.asleep ? 0.5 : 1
     const exposure = 0.64 + 0.36 * Math.min(1, distance(p, grove) / 315)
     const breeze =
       exposure *
@@ -477,9 +494,9 @@ export class Soundscape {
         0.12 * Math.sin(t * 1.73) +
         gust * 0.58)
     function mix(ch: Channel, level: number, position: number, hz: number) {
-      ch.gain.gain.setTargetAtTime(level, now, 0.16)
+      ch.gain.gain.setTargetAtTime(level * hush, now, 0.16)
       ch.stereo.pan.setTargetAtTime(pan(position), now, 0.17)
-      ch.filter.frequency.setTargetAtTime(hz, now, 0.23)
+      ch.filter.frequency.setTargetAtTime(hz * (w.asleep ? 0.62 : 1), now, 0.23)
     }
     mix(this.air, 0.26 * breeze, Math.sin(0.35 * t) * 0.42, 164 + breeze * 233)
     mix(
@@ -499,9 +516,9 @@ export class Soundscape {
     if (dawn && dawn.age > 9 && now >= this.nextSong) {
       const chorus = Math.min(1, (dawn.age - 9) / 22) * (1 - 0.45 * dawn.day)
       this.nextSong = now + 0.35 + Math.random() * (3.6 - 2.5 * chorus)
-      this.song(0.022 + 0.04 * chorus)
+      this.song((0.022 + 0.04 * chorus) * hush)
     }
-    if (!w.seated && p.moving && now >= this.nextStep) {
+    if (!w.settled && p.moving && now >= this.nextStep) {
       this.nextStep = now + 0.325
       this.pulse(
         'bandpass',
@@ -528,7 +545,7 @@ export class Soundscape {
           Math.min(1.2, s.radius / 90) *
           (1 - 0.55 * Math.min(1, Math.abs(dir))) *
           (p.y > 600 ? 0.5 : 1)
-        this.distant(0.8 * level, dir)
+        this.distant(0.8 * level * hush, dir)
       }
     }
     this.previous = seconds

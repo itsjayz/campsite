@@ -20,6 +20,8 @@ export type Icon =
   | 'guitar'
   | 'flute'
   | 'stand'
+  | 'moon'
+  | 'sun'
 export type Act = {
   code: string
   label: string
@@ -92,6 +94,9 @@ export function offer(
   if (s.panel) return none
   const torch = act('KeyT', 'Torch', 'torch', 'Torch', now.torch)
   const crackers = act('KeyC', 'Crackers', 'rocket', 'Firecrackers')
+  const sleep = act('KeyZ', 'Sleep', 'moon', 'Sleep in the tent')
+  if (w.asleep)
+    return { ...none, seat: [act('Escape', 'Wake', 'sun', 'Wake up')] }
   if (w.seated) {
     const seat = [act('Escape', 'Stand', 'stand', 'Stand up')]
     if (s.kettle === 'poured') seat.push(act('KeyE', 'Sip', 'cup', 'Sip chai'))
@@ -102,6 +107,7 @@ export function offer(
           ? act('KeyI', 'Bansuri', 'flute', 'Switch to bansuri')
           : act('KeyI', 'Put away', 'pack', 'Put the bansuri away'),
     )
+    if (!s.instrument && s.canSleep(w)) seat.push(sleep)
     return {
       ...none,
       seat,
@@ -128,12 +134,13 @@ export function offer(
     if (w.nearChair && main?.label !== 'Sit')
       near.push(act('KeyR', 'Rest', 'chair', 'Rest at the chair'))
   }
+  if (s.canSleep(w)) near.push(sleep)
   return { ...none, main, near, tools }
 }
 
 // Shortcuts that already have a button with the same word on it.
 const onButtons =
-  /^(Torch|Pack|Firecrackers|Cook|Rest|Rest at the chair|Guitar|Bansuri|Stand|Put away|Notes|Mute|Sip chai)$/
+  /^(Torch|Pack|Firecrackers|Cook|Rest|Rest at the chair|Guitar|Bansuri|Stand|Put away|Notes|Mute|Sip chai|Sleep|Wake up)$/
 const keyed = /^(?:[A-Z]|Esc|\d(?: – \d)?) · /
 
 // The same sentences without their key names.

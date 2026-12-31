@@ -4,9 +4,11 @@ import { brush } from '../pixels'
 import { table, firewood } from './supplies'
 import type { WorldRenderer } from '../renderer'
 import type { CampState } from '../camp'
+import type { Walk } from '../walk'
+import { projected } from '../elevation'
 import { meadow } from '../meadow'
 import { clearing, type Point } from '../world'
-import { tent, fly } from './shelter'
+import { tent, fly, shut } from './shelter'
 import { lantern, chair, pack, hearth, glow, shadows } from '../gear'
 import { dog, rider } from '../cast'
 
@@ -15,6 +17,8 @@ export function campsite(
   state: CampState,
   site: Point,
   actions: CampActions,
+  walk: Walk,
+  lit: () => number,
 ) {
   const dx = site.x - clearing.x,
     dy = site.y - clearing.y
@@ -66,7 +70,13 @@ export function campsite(
       bounds: [0, 0, 180, 90],
       pivot: { x: 100, y: 74 },
       paint: tent,
-      animate: fly,
+      animate: (c, t) => {
+        const closed = state.door(walk)
+        if (closed <= 0) return fly(c, t)
+        // Daylight fills the canvas again, lantern or not.
+        const out = walk.asleep ? state.lampOut * lit() : 0
+        shut(c, t, closed, walk.asleep, out)
+      },
     },
     { x: 233, y: 169 },
   )
@@ -162,10 +172,14 @@ export function campsite(
       bedding,
     ].map((part) => part.image),
   ]
-  function update(seated: boolean, lying: boolean) {
+  function update() {
+    const { seated, asleep } = walk
+    // Awake and on its feet, the dog is drawn by the trail's own sprite.
+    const lying = walk.greeting === null && (seated || walk.curled)
     const built = state.setup === 4
     tentPart.image.visible = state.setup >= 2
-    bedding.image.visible = state.setup >= 3
+    // The sleeping bag goes inside with the camper.
+    bedding.image.visible = state.setup >= 3 && !asleep
     for (const part of [chairPart, lanternPart, tablePart, hearthPart])
       part.image.visible = built
     tablePart.image.visible = built || actions.table
@@ -175,8 +189,11 @@ export function campsite(
     ground.setAlpha(level)
     packSprite.image.visible = true
     riderSprite.image.setVisible(seated)
-    // Up to greet the sun, the dog is drawn by the trail's own sprite.
-    dogSprite.image.setVisible(seated && lying)
+    dogSprite.image.setVisible(lying)
+    if (lying)
+      dogSprite.moveTo(
+        asleep ? projected(walk.dog) : { x: 383 + dx, y: 256 + dy },
+      )
     castShadows.setVisible(seated && state.fire === 3)
   }
   return {

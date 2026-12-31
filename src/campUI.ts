@@ -39,6 +39,7 @@ export function campUI(
  <p>Guitar · Bansuri  <kbd>I when seated</kbd></p>
  <p>Torch  <kbd>T</kbd> · Firecrackers  <kbd>C</kbd></p>
  <p>Fetch  <kbd>P</kbd> · Camp cooking  <kbd>K</kbd></p>
+ <p>Sleep in the tent  <kbd>Z at night</kbd></p>
  <small>FOREST FINDS</small><p class="items"></p>
  <small class="mode"></small>
 
@@ -150,6 +151,11 @@ export function campUI(
   })
   function key(code: string) {
     if (actions.busy && !/^Digit[123]$/.test(code)) return
+    // Only waking up is possible from inside the bag.
+    if (walk.asleep) {
+      if (/^(Escape|KeyE|KeyZ)$/.test(code)) state.wake(walk)
+      return
+    }
     if (code === 'Escape') {
       if (state.panel) close()
       else walk.stand()
@@ -163,6 +169,7 @@ export function campUI(
     else if (code === 'KeyK') state.kitchen(walk)
     else if (state.panel === 'cook' && /^Digit[12]$/.test(code))
       actions.cook(Number(code.slice(-1)) - 1)
+    else if (code === 'KeyZ') actions.sleep()
     else if (code === 'KeyR') state.rest(walk)
     else if (code === 'KeyI') state.switchInstrument(walk)
     else if (code === 'KeyE') interact()
@@ -215,7 +222,7 @@ export function campUI(
       })
     }
     note.hidden = playing || state.time > hideAt || !!state.panel
-    prompt.classList.toggle('seated', walk.seated)
+    prompt.classList.toggle('seated', walk.settled)
     const hint = words(
       playing || actions.busy
         ? ''

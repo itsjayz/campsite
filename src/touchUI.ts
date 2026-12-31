@@ -23,6 +23,8 @@ const art: Record<Icon | 'sound' | 'mute' | 'full', string> = {
   flute: 'M3 18 19 4l2 2L5 20zM9 13.500h.1M12 11h.1M15 8.300h.1',
   stand:
     'M12 3.500a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600M12 9v6M8 11l4-2 4 2M12 15l-3 6M12 15l3 6',
+  moon: 'M15.500 4.500a8 8 0 1 0 4 11a7 7 0 0 1-4-11zM5 5h3.500L5 9h3.500',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400',
   sound: 'M4 10v4h3l5 4V6l-5 4zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11',
   mute: 'M4 10v4h3l5 4V6l-5 4zM16 9.500l5 5M21 9.500l-5 5',
   full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
@@ -215,8 +217,8 @@ export function touchControls(o: {
     show(pack, play)
     show(sound, play)
     if (full) show(full, play)
-    show(zone, free && !walk.seated)
-    if (!free || walk.seated) release()
+    show(zone, free && !walk.settled)
+    if (!free || walk.settled) release()
     const quiet = o.muted()
     if (quiet !== silent) {
       silent = quiet
@@ -236,8 +238,8 @@ export function touchControls(o: {
       nearRocket: o.nearRocket(),
       torch: torch.on,
     })
-    root.classList.toggle('seated', walk.seated)
-    main(walk.seated ? [] : [next.main])
+    root.classList.toggle('seated', walk.settled)
+    main(walk.settled ? [] : [next.main])
     near(next.near)
     tools(next.tools)
     seat(next.seat)

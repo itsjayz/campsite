@@ -185,3 +185,67 @@ export function fly(c: CanvasRenderingContext2D, t: number) {
   line('a85a37', 110, 54, 109 + k, 64)
   line('f7bf76', 132, 50, 138 + k, 60, 144, 61)
 }
+// The door zipped shut, with the sleeper's shape on the lit canvas. The
+// lantern inside fades once they have settled.
+export function shut(
+  c: CanvasRenderingContext2D,
+  t: number,
+  closed: number,
+  asleep: boolean,
+  lampOut: number,
+) {
+  const { poly, line, dot } = brush(c)
+  const top = 31,
+    base = 67
+  // The zip runs from the peak to the ground.
+  const y = top + (base - top) * closed
+  c.save()
+  c.beginPath()
+  c.rect(90, top - 2, 62, y - top + 2)
+  c.clip()
+  poly('8e5136', 100, 68, 107, 41, 114, 31, 121, 31, 128, 38, 143, 62)
+  poly('c4773e', 102, 67, 109, 41, 115, 33, 120, 33, 126, 40, 139, 62)
+  poly('e09a55', 105, 66, 111, 45, 116, 36, 120, 36, 125, 45, 134, 62)
+  poly('f3b86c', 109, 65, 114, 48, 118, 43, 122, 49, 128, 62)
+  // Folds pulled towards the zip
+  line('a8623a', 107, 50, 113, 47, 118, 48)
+  line('a8623a', 104, 60, 111, 56, 119, 57)
+  line('a8623a', 120, 47, 126, 45, 130, 47)
+  line('a8623a', 121, 57, 130, 53, 135, 55)
+  if (asleep) {
+    // A slow breath lifts the shoulder of the sleeping bag.
+    const breath = Math.round(0.5 + 0.8 * Math.sin(t * 1.25))
+    poly(
+      '7c4433b8',
+      103,
+      67,
+      106,
+      61,
+      112,
+      57 - breath,
+      118,
+      57 - breath,
+      125,
+      59,
+      134,
+      61,
+      140,
+      62,
+    )
+    // Head on the pillow
+    poly('7c4433b8', 104, 65, 104, 59, 107, 56, 111, 57, 112, 63)
+  }
+  c.restore()
+  line('6d3b30', 118, top, 120, Math.max(top, y - 1))
+  for (let j = top + 1; j < y; j += 3) dot(118 + (j - top) / 18, j, 'ffe0a0')
+  if (closed > 0 && closed < 1) dot(118 + (y - top) / 18, y, 'fff3c4', 3, 3)
+  line('ffe197', 100, 67, 108, 39, 114, 32, 121, 32, 127, 37, 141, 62)
+  // Without the lantern only the outside light is left on the canvas.
+  if (lampOut > 0) {
+    c.save()
+    c.globalCompositeOperation = 'source-atop'
+    c.globalAlpha = 0.5 * lampOut
+    poly('2a2137', 78, 68, 92, 33, 108, 18, 118, 16, 131, 28, 152, 62, 100, 74)
+    c.restore()
+  }
+}

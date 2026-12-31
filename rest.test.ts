@@ -3,16 +3,20 @@ import assert from 'node:assert/strict'
 import { CampState, burn } from './src/camp.ts'
 import { CampActions } from './src/actions.ts'
 import { Walk } from './src/walk.ts'
-import { Evening } from './src/clock.ts'
+import { offer } from './src/touch.ts'
+import { distance } from './src/trail.ts'
+import { Evening, entryClock, lastShow, midnight, skyAt } from './src/clock.ts'
 import { burn as glitter, lift, fireworks, shells, skyFlash } from './src/fireworks.ts'
 import { rise, sunUp, sunriseAt, type Dawn } from './src/sunrise.ts'
 
-function camp(setup = 4) {
+const idle = { busy: false, nearRocket: false, torch: false }
+function camp(setup = 4, dark = true) {
   const w = new Walk(),
     s = new CampState()
   Object.assign(w.player, { x: 320, y: 204 })
   w.interact()
   s.setup = setup
+  s.dark = dark
   w.syncGear(setup, false)
   const a = new CampActions(s, w)
   const run = (seconds: number, bark = () => {}) => {
@@ -20,17 +24,107 @@ function camp(setup = 4) {
       const dt = 1 / 60
       s.update(dt)
       w.greet(dt, bark)
-      if (!a.busy) w.update(dt, 0, 0, bark)
+      w.guardTent(dt)
+      if (!w.asleep && !a.busy) w.update(dt, 0, 0, bark)
       a.update(dt)
     }
   }
   return { w, s, a, run }
 }
 
+test('the camper walks to the tent, sleeps behind a closed door and wakes', () => {
+  const { w, s, a, run } = camp()
+  assert.equal(s.door(w), 0)
+  a.sleep()
+  assert.ok(a.busy && !w.asleep, 'walks there first')
+  run(3)
+  assert.ok(w.asleep && w.settled && !w.seated)
+  assert.equal(s.door(w), 1)
+  assert.equal(s.lampOut, 0)
+  run(12)
+  assert.equal(s.lampOut, 1)
+  const bed = { ...w.player }
+  w.update(1, 1, 1, () => {})
+  assert.equal(distance(w.player, bed), 0, 'nobody walks in their sleep')
+  s.interact(w)
+  assert.ok(!w.asleep)
+  run(1)
+  assert.equal(s.door(w), 0)
+  // The way out is clear.
+  const from = { ...w.player }
+  for (let i = 0; i < 60; i++) w.update(1 / 60, 0, 1, () => {})
+  assert.ok(distance(w.player, from) > 40)
+})
+
+test('sleep needs the dark, the bedding and the camp', () => {
+  for (const c of [camp(4, false), camp(2), camp(1)]) {
+    c.a.sleep()
+    c.run(3)
+    assert.ok(!c.w.asleep)
+    assert.ok(!offer(c.s, c.w, idle).near.some((x) => x.code === 'KeyZ'))
+  }
+  const far = camp()
+  Object.assign(far.w.player, { x: 320, y: 700 })
+  far.a.sleep()
+  assert.ok(!far.a.busy)
+  assert.match(far.s.notice, /back at camp/)
+  const bare = camp(3)
+  bare.a.sleep()
+  bare.run(3)
+  assert.ok(bare.w.asleep, 'bedding is enough')
+})
+
+test('sleeping from the chair works, and chores stop while asleep', () => {
+  const { w, s, a, run } = camp()
+  s.fire = 3
+  s.burnUntil = s.time + burn
+  s.kettle = 'poured'
+  s.time = 20
+  s.rest(w)
+  assert.ok(w.seated)
+  assert.ok(offer(s, w, idle).seat.some((x) => x.code === 'KeyZ'))
+  a.sleep()
+  run(3)
+  assert.ok(w.asleep)
+  s.kitchen(w)
+  s.rest(w)
+  assert.equal(s.panel, null)
+  assert.ok(!w.seated)
+  assert.equal(w.toss(), false)
+  const o = offer(s, w, idle)
+  assert.deepEqual([o.main, o.near.length, o.tools.length], [null, 0, 0])
+  assert.deepEqual(
+    o.seat.map((x) => x.label),
+    ['Wake'],
+  )
+})
+
+test('the dog settles beside the tent door from anywhere at camp', () => {
+  for (const [x, y] of [
+    [63, 26],
+    [-60, 60],
+    [90, -20],
+    [0, 70],
+  ]) {
+    const { w, a, run } = camp()
+    Object.assign(w.dog, { x: w.site!.x + x, y: w.site!.y + y })
+    a.sleep()
+    run(8)
+    assert.ok(w.asleep && w.curled)
+    assert.ok(
+      distance(w.dog, { x: w.site!.x - 20, y: w.site!.y - 45 }) < 60,
+      `${x},${y} ends ${w.dog.x - w.site!.x},${w.dog.y - w.site!.y}`,
+    )
+  }
+})
+
 test('the dog stretches, barks at the sun once and goes back to its day', () => {
-  for (const rest of ['walking', 'seated']) {
-    const { w, run } = camp()
-    w.seated = rest === 'seated'
+  for (const rest of ['walking', 'asleep']) {
+    const { w, a, run } = camp()
+    if (rest === 'asleep') {
+      a.sleep()
+      run(8)
+    }
     let barks = 0
     assert.ok(w.greetSun(1))
     assert.equal(w.greetSun(1), false)
@@ -157,4 +251,11 @@ test('sunrise lets shells in the air finish and launches no more', () => {
     assert.deepEqual(skyFlash(t, at), [0, 0, 0])
   }
   assert.notDeepEqual(skyFlash(at + 0.4, at), [0, 0, 0])
+})
+
+test('late fireworks stop at 5:30 in the morning IST', () => {
+  assert.equal(entryClock(lastShow - 1000).target, lastShow - 1000)
+  const late = entryClock(lastShow)
+  assert.equal(late.target, midnight)
+  assert.ok(skyAt(late, lastShow).finished)
 })

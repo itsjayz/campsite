@@ -154,7 +154,7 @@ export function illumination(
       cast.addColorStop(0.5, '#080e261a')
       cast.addColorStop(0.83, '#09133342')
       cast.addColorStop(1, '#0714368a')
-      c.globalAlpha = night * (walk.seated ? 1 : 0.89)
+      c.globalAlpha = night * (walk.settled ? 1 : 0.89)
       c.fillStyle = cast
       c.fillRect(-e, -f, w, h)
     }
@@ -195,7 +195,7 @@ export function illumination(
       c.restore()
     }
     light(498 + far.x, -20 + far.y, 108, 0.89)
-    if (!walk.seated) {
+    if (!walk.settled) {
       for (const actor of [walk.player, walk.dog]) {
         const p = projected(actor)
         light(p.x, p.y - 23, 56, 0.45)
@@ -244,7 +244,7 @@ export function lamplight(
         y: y - 34,
         r: 118,
         color: 'ffa95c',
-        a: 0.62,
+        a: 0.62 * (walk.asleep ? 1 - 0.72 * state.lampOut : 1),
       })
     if (state.setup === 4)
       lamps.push({ x: x + 83, y: y - 40, r: 150, color: 'ffc878', a: 0.72 })
