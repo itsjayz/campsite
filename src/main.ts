@@ -33,6 +33,7 @@ import { skyFlash } from './fireworks'
 import { touch } from './device'
 import { stage as fitStage, goLandscape, canFullscreen } from './layout'
 import { touchControls } from './touchUI'
+import { chords } from './guitar'
 
 const foundation = import.meta.env.MODE === 'foundation'
 // Twice the original canvas, showing the same stretch of mountain.
@@ -255,6 +256,7 @@ class Camp extends Phaser.Scene {
         })
       } else actions.interact()
     }
+    let upstroke = false
     const strum = (code: string) => {
       if (
         !walk.seated ||
@@ -263,10 +265,14 @@ class Camp extends Phaser.Scene {
       )
         return false
       const guide = this.state.guide
+      const before = guide.last
       const chord = guide.strum(code)
       if (!chord) return false
+      // A quick second strum of the same chord comes back up the strings.
+      const gap = this.state.time - this.state.noteAt
+      upstroke = guide.last === before && gap < 0.62 && !upstroke
       this.state.play(guide.last)
-      this.ambience.strum(chord.strings)
+      this.ambience.strum(chord.strings, upstroke)
       return true
     }
     const ui = campUI(
@@ -596,8 +602,13 @@ class Camp extends Phaser.Scene {
         return
       }
       if (strum(code)) return
+      const holding = this.state.instrument
       const choosing = !!this.state.panel
       ui.key(code)
+      if (this.state.instrument === 'guitar' && holding !== 'guitar')
+        this.ambience.tune([
+          ...new Set(chords.flatMap((c) => c.strings.filter((n) => n !== null))),
+        ])
       const n = /^Digit[1-5]$/.test(code) ? Number(code.slice(-1)) - 1 : -1
       if (
         !choosing &&

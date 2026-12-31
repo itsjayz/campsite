@@ -1,4 +1,4 @@
-import { chords } from './guitar'
+import { capo, chords } from './guitar'
 import { touch } from './device'
 import { plain } from './touch'
 import type { Evening } from './clock'
@@ -31,7 +31,8 @@ export function campUI(
   const root = document.createElement('div')
   root.className = 'camp-ui'
   root.innerHTML = `<div class="prompt"></div><div class="time-note" role="status"></div>
- <section hidden class="guitar-guide" aria-label="Guitar practice"><div class="call" aria-live="polite"></div>
+ <section hidden class="guitar-guide" aria-label="Guitar practice"><div class="song">I Love You So · The Walters · Capo ${capo}</div>
+ <div class="call" aria-live="polite"></div><div class="bar" aria-hidden="true"></div>
  <div class="frets"></div><small></small></section>
  <section hidden class="pack-list"><small>FIELD KIT</small><h2>Your pack</h2>
  <p>Tent · Bedroll · Chair · Table · Lantern</p><p>Fire pit · Tinder · Kettle · Chai</p>
@@ -62,10 +63,13 @@ export function campUI(
   const guide = root.querySelector<HTMLElement>('.guitar-guide')!
   const call = guide.querySelector('.call')!
   const tips = guide.querySelector('small')!
-  const keys = chords.map(({ key, name }) => {
+  const bar = guide.querySelector('.bar')!
+  const keys = chords.map(({ key, name, frets }) => {
     const button = document.createElement('button')
     button.type = 'button'
-    button.innerHTML = '<kbd>' + key + '</kbd>' + name
+    button.innerHTML =
+      '<kbd>' + key + '</kbd><span>' + name + '<i>' + frets + '</i></span>'
+    button.setAttribute('aria-label', name)
     button.onclick = (e) => {
       button.blur()
       if (!touch || e.detail === 0) strum('Key' + key)
@@ -180,9 +184,12 @@ export function campUI(
     const playing = walk.seated && state.instrument === 'guitar' && !state.panel
     if (guide.hidden === playing) guide.hidden = !playing
     if (playing) {
-      const { next, last, rounds } = state.guide
+      const { next, last, rounds, step, place } = state.guide
       const text = words(
-        (rounds > 0 && next === 0 ? 'Round complete  ·  ' : 'Guitar  ·  ') +
+        (rounds > 0 && !step
+          ? 'Lovely. Once more'
+          : place.part.name + ' ' + (place.line + 1) + '/' + place.part.lines) +
+          '  ·  ' +
           'Play ' +
           chords[next].key +
           ' for ' +
@@ -190,7 +197,15 @@ export function campUI(
       )
       const instructions = words(state.hint(walk))
       if (tips.textContent !== instructions) tips.textContent = instructions
-      if (call.textContent !== text) call.textContent = text
+      if (call.textContent !== text) {
+        call.textContent = text
+        bar.innerHTML = place.part.chords
+          .map((chord, i) => {
+            const mark = i === place.beat ? ' class="now"' : ''
+            return '<b' + mark + '>' + chords[chord].name + '</b>'
+          })
+          .join('')
+      }
       keys.forEach((key, i) => {
         key.classList.toggle('next', i === next)
         key.classList.toggle(

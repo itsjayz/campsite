@@ -850,7 +850,7 @@ test('fresh regular evening joins live time, capture stays independent', () => {
   }
 })
 import { entryClock } from './src/clock.ts'
-import { GuitarGuide, chords } from './src/guitar.ts'
+import { GuitarGuide, chords, length, song } from './src/guitar.ts'
 import { fireworks, skyFlash } from './src/fireworks.ts'
 test('a late arrival always gets five minutes, earlier arrivals start at midnight IST', () => {
   for (const offset of [-3600, -2, 0, 15, 304, 1200]) {
@@ -875,15 +875,44 @@ test('no automated fireworks, ascent trails or flashes before midnight', () => {
     assert.deepEqual(skyFlash(seconds), [0, 0, 0])
   }
 })
-test('guitar accepts letter keys, advances on a match and wraps after four chords', () => {
+test('the guitar follows the song from the verse through the title lines', () => {
   const g = new GuitarGuide()
   assert.equal(g.strum('KeyW'), undefined)
-  assert.equal(g.strum('KeyK')?.name, 'Am')
-  assert.equal(g.next, 0)
-  for (const [i, c] of chords.entries()) {
-    assert.equal(g.next, i)
+  assert.equal(g.strum('KeyL')?.name, 'D')
+  assert.equal(g.step, 0, 'a wrong chord sounds but keeps the place')
+  const played: string[] = []
+  for (let i = 0; i < length; i++) {
+    const c = chords[g.next]
+    assert.equal(g.place.part, song[i < 12 ? 0 : 1])
     assert.equal(g.strum('Key' + c.key), c)
+    // Strumming on the same chord never runs ahead.
+    const { step } = g
+    g.strum('Key' + c.key)
+    assert.equal(g.step, step)
+    played.push(c.name)
   }
-  assert.equal(g.next, 0)
+  assert.equal(
+    played.join(' '),
+    'Am7 G '.repeat(6) + 'Am7 D G B7 '.repeat(4).trim(),
+  )
+  assert.equal(g.step, 0)
   assert.equal(g.rounds, 1)
+})
+test('chord shapes are the usual fingerings, sounding three frets up', () => {
+  const sounding = chords.map((c) =>
+    c.strings.filter((n) => n !== null).map((n) => n % 12),
+  )
+  const names = [
+    [0, 3, 7, 10], // Cm7
+    [10, 2, 5], // B flat
+    [5, 9, 0], // F
+    [2, 6, 9, 0], // D7
+  ]
+  sounding.forEach((notes, i) =>
+    assert.deepEqual(
+      [...new Set(notes)].sort(),
+      [...names[i]].sort(),
+      chords[i].name,
+    ),
+  )
 })

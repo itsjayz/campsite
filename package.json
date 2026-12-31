@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "build:foundation": "tsc && vite build --mode foundation --outDir ../review/phase-0",
     "preview:foundation": "vite preview ../review/phase-0 --outDir . --port 4180 --strictPort",
-    "test": "node --test walk.test.ts touch.test.ts layout.test.ts raster.test.ts"
+    "test": "node --test walk.test.ts strings.test.ts touch.test.ts layout.test.ts raster.test.ts"
   },
   "devDependencies": {
     "typescript": "~7.1.2",

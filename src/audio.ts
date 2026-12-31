@@ -5,6 +5,7 @@ import type { CampState } from './camp'
 import type { Walk } from './walk'
 import type { Evening } from './clock'
 import { beats } from './arrival'
+import { pluck, stroke } from './strings'
 import type { Bang } from './crackers'
 
 const pan = (x: number) => Math.max(-0.93, Math.min(0.93, x))
@@ -31,7 +32,11 @@ export class Soundscape {
   private engine?: { gain: GainNode; stop: (at: number) => void }
   private strings = new Map<number, AudioBuffer>()
   private sounding = 0
-  private strumming?: GainNode
+  private guitar?: GainNode
+  private ringing: (
+    | { src: AudioBufferSourceNode; gain: GainNode }
+    | undefined
+  )[] = []
   private nextSnap = 0
   private nextStep = 0
   private previous = NaN
@@ -154,42 +159,101 @@ export class Soundscape {
     this.voices.clear()
     this.fire.gain.gain.setTargetAtTime(0, now, 0.02)
   }
-  // Fan the strings out across a single hand stroke, gently damping
-  // the previous chord so rapid changes never stack at full volume.
-  strum(strings: readonly number[]) {
+  // Work the samples out ahead of the first strum, one per turn, so taking
+  // the guitar out never stalls the picture.
+  tune(notes: number[]) {
+    const c = this.context
+    if (!c) return
+    const [note, ...rest] = notes
+    if (note === undefined) return
+    this.sample(note)
+    setTimeout(() => this.tune(rest), 30)
+  }
+  private sample(note: number) {
+    let buffer = this.strings.get(note)
+    if (!buffer) {
+      const c = this.context!
+      const wave = pluck(440 * 2 ** ((note - 69) / 12), c.sampleRate, 3.6)
+      buffer = c.createBuffer(1, wave.length, c.sampleRate)
+      buffer.getChannelData(0).set(wave)
+      this.strings.set(note, buffer)
+    }
+    return buffer
+  }
+  // Everything the guitar plays, with a trace of the open air around it.
+  private get instrument() {
+    if (this.guitar) return this.guitar
+    const c = this.context!
+    const bus = (this.guitar = c.createGain())
+    bus.gain.value = 0.34
+    const air = c.createConvolver(),
+      wet = c.createGain()
+    const tail = c.createBuffer(2, Math.floor(c.sampleRate * 0.55), c.sampleRate)
+    for (let side = 0; side < 2; side++) {
+      const d = tail.getChannelData(side)
+      let soft = 0
+      for (let i = 0; i < d.length; i++) {
+        soft += (Math.random() * 2 - 1 - soft) * 0.35
+        d[i] = soft * Math.exp((-7 * i) / d.length)
+      }
+    }
+    air.buffer = tail
+    wet.gain.value = 0.16
+    bus.connect(this.close!)
+    bus.connect(air).connect(wet).connect(this.close!)
+    return bus
+  }
+  private rest(string: number, at: number, soft: number) {
+    const old = this.ringing[string]
+    if (!old) return
+    old.gain.gain.setTargetAtTime(0, at, soft)
+    old.src.stop(at + soft * 7)
+    this.ringing[string] = undefined
+  }
+  private pick(note: number, string: number, at: number, level: number) {
+    const c = this.context!
+    // A string can only sound one note, so the new one stops the old.
+    this.rest(string, at, 0.006)
+    const src = c.createBufferSource(),
+      gain = c.createGain(),
+      tone = c.createBiquadFilter()
+    src.buffer = this.sample(note)
+    // Softer strokes are rounder as well as quieter.
+    tone.type = 'lowpass'
+    tone.frequency.value = 2100 + 3400 * level * level
+    tone.Q.value = 0.4
+    gain.gain.value = level
+    src.connect(tone).connect(gain).connect(this.instrument)
+    src.onended = () => gain.disconnect()
+    src.start(at)
+    this.ringing[string] = { src, gain }
+  }
+  // One stroke across the held chord. Strings it does not use are muted by
+  // the fretting hand.
+  strum(strings: readonly (number | null)[], up = false) {
     const c = this.context
     if (!c || this.muted || document.hidden) return
-    const tone = c.createBiquadFilter()
-    tone.type = 'lowpass'
-    tone.frequency.value = 2080
-    const gain = c.createGain()
-    gain.gain.value = 0.245
-    tone.connect(gain).connect(this.close!)
-    const notes = strings.map((n) => this.pluck(440 * 2 ** ((n - 69) / 12)))
-    const t = c.currentTime
-    this.strumming?.gain.setTargetAtTime(0, t, 0.04)
-    this.strumming = gain
-    notes.forEach((buffer, i) => {
-      const voice = c.createBufferSource()
-      voice.buffer = buffer
-      voice.connect(tone)
-      this.voices.add(voice)
-      voice.onended = () => {
-        this.voices.delete(voice)
-        if (i === notes.length - 1) {
-          gain.disconnect()
-          if (this.strumming === gain) this.strumming = undefined
-        }
-      }
-      voice.start(t + i * 0.017)
+    const t = c.currentTime + 0.004
+    strings.forEach((note, i) => {
+      if (note === null) this.rest(i, t, 0.05)
     })
+    for (const hit of stroke(strings, up))
+      this.pick(hit.note, hit.string, t + hit.at, hit.level)
   }
-  // Plucked strings use Karplus-Strong. The bansuri is a breathy sine with a
+  // Single guitar notes sit in the song's key. The bansuri is a breathy sine with a
   // small glide into the note and a late vibrato. D pentatonic, as in raag
   // Bhoopali: Sa Re Ga Pa Dha.
   note(kind: 'guitar' | 'flute', index: number) {
     const c = this.context
-    if (!c || this.muted || document.hidden || this.sounding > 7) return
+    if (!c || this.muted || document.hidden) return
+    if (kind === 'guitar')
+      return this.pick(
+        [58, 60, 62, 65, 67][index],
+        [3, 4, 4, 5, 5][index],
+        c.currentTime,
+        0.9,
+      )
+    if (this.sounding > 7) return
     const f = [293.66, 329.63, 369.99, 440, 493.88][index]
     const t = c.currentTime
     const out = c.createGain(),
@@ -200,18 +264,6 @@ export class Soundscape {
     const done = () => {
       this.sounding--
       out.disconnect()
-    }
-    if (kind === 'guitar') {
-      const src = c.createBufferSource()
-      src.buffer = this.pluck(f / 2)
-      const tone = c.createBiquadFilter()
-      tone.type = 'lowpass'
-      tone.frequency.value = 1850
-      out.gain.value = 0.55
-      src.connect(tone).connect(out)
-      src.onended = done
-      src.start(t)
-      return
     }
     const o = c.createOscillator(),
       over = c.createOscillator(),
@@ -254,23 +306,6 @@ export class Soundscape {
     breath.start(t, Math.random() * 4)
     breath.stop(t + 1.3)
     o.onended = done
-  }
-  private pluck(f: number) {
-    const cached = this.strings.get(f)
-    if (cached) return cached
-    const c = this.context!
-    const rate = c.sampleRate,
-      period = Math.round(rate / f)
-    const buffer = c.createBuffer(1, Math.floor(rate * 2.6), rate)
-    const y = buffer.getChannelData(0)
-    for (let i = 0; i < period; i++)
-      y[i] = (Math.random() + Math.random() - 1) * 0.5
-    for (let i = period; i < y.length; i++)
-      y[i] =
-        0.4985 * (y[i - period] + y[i - period - 1 < 0 ? 0 : i - period - 1])
-    for (let i = 0; i < 64; i++) y[i] *= i / 64
-    this.strings.set(f, buffer)
-    return buffer
   }
   barkAtEdge() {
     if (!this.muted && !document.hidden) this.bark?.play()
