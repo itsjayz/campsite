@@ -1,4 +1,4 @@
-import { capture } from './capture'
+import { morningSkies, risingSun } from './assets/daybreak'
 import { projected } from './elevation'
 import { sky } from './art'
 import { fireworks } from './fireworks'
@@ -78,57 +78,7 @@ export function horizon(world: WorldRenderer, time: Evening) {
   )
   world.recede(backdrop)
   const sunset = world.recede(world.layer('dusk', -8, twilight, false, top))
-  // Capture-only early sun over the same ridge and reflection.
-  const dawn = capture
-    ? world.recede(
-        world.layer(
-          'morning',
-          -7.5,
-          (c) => {
-            const { dot, oval } = brush(c)
-            const r = random(507)
-            const colors = [
-              '486697',
-              '5377a4',
-              '628bb6',
-              '7199bc',
-              '8baec6',
-              'a5bcca',
-              'c4c7c7',
-              'e2cec2',
-              'f7d7b5',
-              'ffe1af',
-            ]
-            for (let y = 0; y < top.height; y++) {
-              const band = Math.floor(y / 23)
-              dot(0, y, colors[band], top.width)
-              if (band && y % 23 < 7)
-                for (let x = 0; x < top.width; x += 5)
-                  if (r(7) > y % 23) dot(x, y, colors[band - 1], 5)
-            }
-            for (let i = 0; i < 58; i++) {
-              const x = r(top.width),
-                y = 55 + r(135)
-              for (let k = 0; k < 35; k++) {
-                const u = r(105)
-                dot(
-                  x + u,
-                  y + 3 * Math.sin(u / 50) + r(6),
-                  'fff2d524',
-                  8 + r(41),
-                  1 + r(3),
-                )
-              }
-            }
-            for (let i = 100; i > 14; i -= 4)
-              oval(498 - top.x, 133, i, i, 'ffdb910c')
-            oval(498 - top.x, 133, 15, 15, 'fff9d1')
-          },
-          false,
-          top,
-        ),
-      )
-    : undefined
+  let skies: ReturnType<typeof morningSkies> | undefined
   const r = random(413)
   const stars = Array.from({ length: 215 }, () => ({
     x: r(top.width),
@@ -139,7 +89,8 @@ export function horizon(world: WorldRenderer, time: Evening) {
     'celebration',
     -7,
     (c, t) => {
-      const { seconds, night } = time.sky
+      const { seconds, last } = time.sky
+      const night = time.dawn?.stars ?? time.sky.night
       const left = -c.getTransform().e,
         right = left + c.canvas.width
       c.save()
@@ -164,13 +115,17 @@ export function horizon(world: WorldRenderer, time: Evening) {
       brush(c).oval(498 - top.x, -207 - top.y, 17, 17, '000000')
       c.globalCompositeOperation = 'source-over'
       c.translate(-top.x, -top.y)
-      fireworks(c, seconds, left, right)
+      if (time.dawn) risingSun(c, time.dawn)
+      c.globalAlpha = 1
+      fireworks(c, seconds, left, right, last)
       c.restore()
     },
     () => {
       const { night } = time.sky
-      sunset.setAlpha((1 - night) * 0.94)
-      dawn?.setVisible(time.morning)
+      const { dawn } = time
+      sunset.setAlpha(dawn ? 0 : (1 - night) * 0.94)
+      if (dawn) skies ??= morningSkies(world)
+      skies?.(dawn)
       return true
     },
     top,
@@ -203,14 +158,16 @@ export function illumination(
       c.fillStyle = cast
       c.fillRect(-e, -f, w, h)
     }
-    if (clock.morning) {
+    const { dawn } = clock
+    if (dawn) {
       const light = c.createLinearGradient(0, -207, 0, 164)
       light.addColorStop(0, '#ffd6a500')
       light.addColorStop(0.26, '#ffbd8668')
       light.addColorStop(0.5, '#ffdfa648')
       light.addColorStop(1, '#ffd8861b')
       c.fillStyle = light
-      c.globalAlpha = 1
+      // Strong while the sun is low, then the air clears.
+      c.globalAlpha = dawn.warm * (1 - 0.62 * dawn.day)
       c.fillRect(-e, -f, w, h)
     } else if (night < 1) {
       const sunset = c.createLinearGradient(0, -212, 0, 80)
@@ -232,7 +189,7 @@ export function illumination(
       g.addColorStop(0, 'black')
       g.addColorStop(0.49, '#000000ac')
       g.addColorStop(1, '#00000000')
-      c.globalAlpha = strength
+      c.globalAlpha = strength * (1 - (clock.dawn?.warm ?? 0))
       c.fillStyle = g
       c.fillRect(-r, -r, r * 2, r * 2)
       c.restore()
@@ -282,7 +239,13 @@ export function lamplight(
   if (walk.site) {
     const { x, y } = projected(walk.site)
     if (state.setup >= 2)
-      lamps.push({ x: x - 66, y: y - 34, r: 118, color: 'ffa95c', a: 0.62 })
+      lamps.push({
+        x: x - 66,
+        y: y - 34,
+        r: 118,
+        color: 'ffa95c',
+        a: 0.62,
+      })
     if (state.setup === 4)
       lamps.push({ x: x + 83, y: y - 40, r: 150, color: 'ffc878', a: 0.72 })
     const flicker =

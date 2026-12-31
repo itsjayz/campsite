@@ -742,7 +742,7 @@ test('take changes keep actor references and discard stale gear, jobs and timers
   assert.ok(t.evening.sky.seconds >= -10 && t.evening.sky.seconds < -9)
   assert.ok(w.seated && t.torch.on && s.instrument === 'guitar')
   stageTake('F5', t)
-  assert.ok(t.evening.morning && w.seated && !s.instrument)
+  assert.ok(t.evening.dawn?.done && w.seated && !s.instrument)
   stageTake('F2', t)
   assert.ok(!t.evening.morning && !t.torch.on && !w.site && !w.seated)
   assert.equal(s.fire, 0)

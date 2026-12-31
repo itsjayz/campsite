@@ -162,7 +162,7 @@ export function campsite(
       bedding,
     ].map((part) => part.image),
   ]
-  function update(seated: boolean) {
+  function update(seated: boolean, lying: boolean) {
     const built = state.setup === 4
     tentPart.image.visible = state.setup >= 2
     bedding.image.visible = state.setup >= 3
@@ -174,7 +174,9 @@ export function campsite(
     light.setAlpha(level)
     ground.setAlpha(level)
     packSprite.image.visible = true
-    for (const part of [riderSprite, dogSprite]) part.image.setVisible(seated)
+    riderSprite.image.setVisible(seated)
+    // Up to greet the sun, the dog is drawn by the trail's own sprite.
+    dogSprite.image.setVisible(seated && lying)
     castShadows.setVisible(seated && state.fire === 3)
   }
   return {

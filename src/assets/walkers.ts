@@ -115,6 +115,7 @@ export function companion(c: CanvasRenderingContext2D, state: Walk, t: number) {
     cream = 'ffe1a4',
     shade = '522b26'
   oval(-3, 1, side ? 19 : 12, 4, '1a182955')
+  if (state.stretch > 0) return bow(c, state.stretch, t)
   for (const d of [-1, 1])
     for (const a of [-1, 1]) {
       const x = (side ? d * 10 : a * 5) + round(step * a * d * (side ? 5 : 1))
@@ -167,4 +168,61 @@ export function companion(c: CanvasRenderingContext2D, state: Walk, t: number) {
     oval(0, -12, 6, 5, rust)
   }
   if (back) tail()
+}
+
+// A long morning stretch: chest to the ground, tail in the air.
+function bow(c: CanvasRenderingContext2D, k: number, t: number) {
+  const { oval, poly, dot } = brush(c)
+  const gold = 'd28543',
+    rust = '994826',
+    cream = 'ffe1a4',
+    shade = '522b26'
+  const low = round(7 * k),
+    reach = round(9 * k)
+  // Hind legs stay tall. The front paws slide forward.
+  for (const [x, tone] of [
+    [-12, rust],
+    [-8, gold],
+  ] as const) {
+    dot(x - 2, -12, tone, 4, 12)
+    dot(x - 1, -3, cream, 4, 3)
+  }
+  for (const [x, tone] of [
+    [8, rust],
+    [11, gold],
+  ] as const) {
+    poly(tone, x - 2, -13 + low, x + 2, -13 + low, x + reach + 2, 0, x + reach - 2, 0)
+    dot(x + reach - 1, -2, cream, 6, 3)
+  }
+  for (let j = 0; j < 6; j++)
+    oval(
+      -14 - j + sin(t * 9) * j * 0.4,
+      -17 - j * 2 - k * 3,
+      3,
+      3,
+      j < 4 ? gold : cream,
+    )
+  for (let i = 0; i <= 8; i++) {
+    const f = i / 8
+    oval(-9 + f * 18, -13 + f * low, 8, 8 - f, shade)
+  }
+  for (let i = 0; i <= 8; i++) {
+    const f = i / 8
+    oval(-9 + f * 18, -15 + f * low, 7, 7 - f, gold)
+  }
+  oval(6, -10 + low, 6, 3, cream)
+  const x = 16 + round(3 * k),
+    y = -18 + low
+  oval(x - 3, y + 4, 7, 5, '27606a')
+  oval(x, y, 8, 8, rust)
+  oval(x + 1, y - 1, 7, 7, gold)
+  for (const d of [-1, 1]) {
+    const u = x - 2 + d * 4
+    poly(shade, u - 4, y - 3, u - 3, y - 12, u + 4, y - 3)
+    poly(gold, u - 3, y - 3, u - 2, y - 10, u + 3, y - 3)
+  }
+  oval(x + 6, y + 3, 6, 4, cream)
+  dot(x + 10, y + 1, '1b1521', 3, 2)
+  // Eyes squeezed shut
+  dot(x + 2, y - 2, '181722', 4, 1)
 }

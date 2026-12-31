@@ -40,6 +40,8 @@ export class Walk {
   player = walker(start.x, start.y)
   dog = walker(start.x - 38, start.y - 23)
   seated = false
+  // Seconds since the dog noticed the sun. It stretches, then barks once.
+  greeting: number | null = null
   sniffing = false
   barking = 0
   fetch: {
@@ -49,7 +51,7 @@ export class Walk {
     returning: boolean
   } | null = null
   toss() {
-    if (this.fetch) return false
+    if (this.fetch || this.greeting !== null) return false
     const p = this.player
     const angle = Math.atan2(p.heading.y, p.heading.x)
     for (const range of [154, 105, 72])
@@ -148,6 +150,32 @@ export class Walk {
       distance(this.player, { x: this.site.x - 66, y: this.site.y + 14 }) < 67
     )
   }
+  greetSun(side: number) {
+    if (this.fetch || this.greeting !== null) return false
+    this.greeting = 0
+    this.dog.moving = false
+    this.dog.heading = { x: side < 0 ? -1 : 1, y: 0 }
+    this.sniffing = false
+    return true
+  }
+  // Runs whether the camper walks or sits.
+  greet(dt: number, bark: () => void) {
+    if (this.greeting === null) return
+    const before = this.greeting
+    this.greeting += dt
+    this.dog.moving = false
+    if (before < 2.3 && this.greeting >= 2.3) {
+      this.barking = 0.48
+      bark()
+    }
+    if (this.seated) this.barking = Math.max(0, this.barking - dt)
+    if (this.greeting >= 3.4) this.greeting = null
+  }
+  // How deep the dog is in its morning stretch, 0 to 1.
+  get stretch() {
+    const t = this.greeting ?? 9
+    return Math.max(0, Math.min(1, t * 2.4, (2 - t) * 2.6))
+  }
   sit() {
     if (!this.nearChair) return
     this.resetPosition()
@@ -161,6 +189,7 @@ export class Walk {
     this.resetPosition()
   }
   watchCamp(dt: number, site: Point) {
+    if (this.greeting !== null) return
     this.fetch = null
     const dog = this.dog
     this.sniffing = false
@@ -200,6 +229,7 @@ export class Walk {
     const last = this.tracks.at(-1)
     if (!last || distance(last, p) > 9) this.tracks.push({ x: p.x, y: p.y })
     const gap = distance(p, d)
+    if (this.greeting !== null) return
     const f = this.fetch
     if (f) {
       f.age += dt

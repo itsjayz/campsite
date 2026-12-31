@@ -34,7 +34,9 @@ import { skyFlash, thrifty } from './fireworks'
 import { touch } from './device'
 import { stage as fitStage, goLandscape, canFullscreen } from './layout'
 import { touchControls } from './touchUI'
+import { sunUp } from './sunrise'
 import { chords } from './guitar'
+import { sunriseButton } from './sunriseButton'
 
 const foundation = import.meta.env.MODE === 'foundation'
 // Twice the original canvas, showing the same stretch of mountain.
@@ -141,7 +143,7 @@ class Camp extends Phaser.Scene {
         world.far,
         () => graded,
       ),
-      () => !graded || this.evening.morning || this.evening.sky.night < 1,
+      () => !graded || !!this.evening.dawn || this.evening.sky.night < 1,
     )
     let showCamp: ReturnType<typeof campsite> | undefined
     const walk = this.walk
@@ -433,7 +435,9 @@ class Camp extends Phaser.Scene {
           tuft
             .setPosition(feet[i].x - PATCH.w / 2, feet[i].y - PATCH.h + 16)
             .setDepth(feet[i].y + 0.5)
-            .setVisible(arrival.done && !walk.seated),
+            .setVisible(
+              arrival.done && (i ? pet.image.visible : !walk.seated),
+            ),
         )
       }
     }
@@ -474,11 +478,11 @@ class Camp extends Phaser.Scene {
         }
       const render = () => {
         if (shared?.gl.isContextLost()) return
-        const { night, deep, seconds } = this.evening.sky
+        const { night, deep, seconds, last } = this.evening.sky
         const time = this.state.time
         const at = hand()
         const show = crackers.lights(time, at)
-        const sky = skyFlash(seconds)
+        const sky = skyFlash(seconds, last)
         const ready = !arrival.waiting
         const lamps = ready
           ? [...lamplight(walk, this.state, torch, at, time), ...show.lamps]
@@ -496,6 +500,7 @@ class Camp extends Phaser.Scene {
             deep,
             time,
             flash,
+            day: this.evening.dawn?.warm ?? 0,
           }),
         )
       }
@@ -549,6 +554,7 @@ class Camp extends Phaser.Scene {
         if (e.code === 'KeyH') {
           hidden = !hidden
           ui.clean(hidden)
+          sunrise.clean(hidden)
           pad?.clean(hidden)
           return
         }
@@ -626,6 +632,12 @@ class Camp extends Phaser.Scene {
       )
         this.ambience.note(this.state.instrument, n)
     }
+    // The dog notices the sun once each morning.
+    let sunSeen = false
+    const sunrise = sunriseButton(this.evening, () => {
+      sunSeen = false
+      if (!this.evening.dawn) this.state.nightfall()
+    })
     const pad = touch
       ? touchControls({
           state: this.state,
@@ -656,6 +668,7 @@ class Camp extends Phaser.Scene {
       document.removeEventListener('visibilitychange', this.ambience.visibility)
       this.ambience.destroy()
       ui.destroy()
+      sunrise.destroy()
       pad?.destroy()
     })
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -685,6 +698,7 @@ class Camp extends Phaser.Scene {
       arrival.update(dt)
       ride.moveTo(arrival.bikeFeet)
       pad?.update(arrival.waiting ? 'title' : 'arrival')
+      sunrise.update(false)
       if (arrival.done) return finish(false)
       showForage(projected(walk.player), false)
       // The title rests on the lake and peaks, then cuts to the pull-off.
@@ -750,6 +764,18 @@ class Camp extends Phaser.Scene {
         held('KeyS', 'ArrowDown') -
         held('KeyW', 'ArrowUp') +
         (pad?.stick.y ?? 0)
+      const { dawn } = this.evening
+      if (dawn) this.state.settleFire(dawn.embers)
+      if (dawn && dawn.age >= sunUp) {
+        this.state.freshen(walk)
+        const side = 498 + world.far.x - projected(walk.dog).x
+        if (!sunSeen && walk.greetSun(side)) {
+          sunSeen = true
+          if (dawn.age < sunUp + 20)
+            this.state.say('First sunrise of 2027', 5)
+        }
+      }
+      walk.greet(dt, () => this.ambience.barkAtEdge())
       for (let remaining = dt; remaining > 0; remaining -= 1 / 60) {
         const step = Math.min(remaining, 1 / 60)
         if (actions.gesture === 'rocket' || actions.gesture === 'match')
@@ -767,10 +793,11 @@ class Camp extends Phaser.Scene {
       const feet = projected(p)
       if (walk.site && !showCamp)
         showCamp = campsite(world, this.state, walk.site, actions)
-      showCamp?.update(walk.seated)
+      showCamp?.update(walk.seated, walk.greeting === null)
       trees(dt, feet, projected(walk.dog), this.evening.sky.night)
       person.image.setVisible(!walk.seated)
-      pet.image.setVisible(!walk.seated)
+      // Resting, the dog lies down in the camp's own drawing.
+      pet.image.setVisible(walk.greeting !== null || !walk.seated)
       person.moveTo(feet)
       pet.moveTo(projected(walk.dog))
       showForage(
@@ -798,6 +825,7 @@ class Camp extends Phaser.Scene {
       this.ambience.crackers(crackers.update(this.state.time), feet.x)
       ui.update()
       pad?.update('play')
+      sunrise.update(!this.state.panel)
     }
     this.drawWalk(0)
     expose({

@@ -695,3 +695,47 @@ kbd {
 .touch .frets button span {
   justify-items: center;
 }
+/* Night and sunrise */
+.sunrise-button {
+  position: absolute;
+  left: calc(14px + var(--sl, 0px));
+  top: calc(12px + var(--st, 0px));
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 16px 0 12px;
+  border: 1px solid #c9a06a99;
+  border-radius: 22px;
+  background: #1a1c2bb8;
+  color: #ffe3ac;
+  font:
+    14px Georgia,
+    serif;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.sunrise-button[hidden] {
+  display: none;
+}
+.sunrise-button:hover {
+  background: #3b3038d9;
+}
+.sunrise-button:active {
+  background: #543e2bee;
+}
+.sunrise-button:focus-visible {
+  outline: 2px solid #ffd79f;
+  outline-offset: 2px;
+}
+.sunrise-button svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

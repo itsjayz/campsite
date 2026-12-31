@@ -42,7 +42,8 @@ export function reflections(
       c.globalCompositeOperation = 'source-over'
     },
     () => {
-      lit = [...gleams(clock.sky.seconds), ...nearby()]
+      const { seconds, last } = clock.sky
+      lit = [...gleams(seconds, last), ...nearby()]
       return lit.length > 0
     },
     { y: surface, height: 150 },

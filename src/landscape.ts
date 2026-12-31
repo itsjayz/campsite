@@ -2,6 +2,7 @@
 import type { Evening } from './clock'
 import { wilderness, reflection, ripples } from './art'
 import { falls } from './assets/falls'
+import { daybreak } from './assets/daybreak'
 import { escarpment } from './assets/escarpment'
 import { projected, lip, totalDrop, rises } from './elevation'
 import { steps, pathPoint } from './assets/steps'
@@ -473,6 +474,7 @@ export function landscape(world: WorldRenderer, clock: Evening) {
   world.recede(
     world.layer('range', -6, (c) => distance(c, seed), false, backdrop),
   )
+  daybreak(world, clock)
   world.layer('hill', -5, hill, false, backdrop)
   const shimmer = world.layer(
     'ripples',

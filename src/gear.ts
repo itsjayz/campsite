@@ -226,7 +226,7 @@ export function hearth(
       )
     }
   }
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < Math.ceil(8 * state.blaze); i++) {
     const u = (t * 0.6 + r()) % 1
     dot(
       300 + r(38) + u * 9 + sin(u * 8 + i) * 2,

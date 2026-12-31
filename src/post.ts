@@ -21,10 +21,12 @@ export type Grade = {
   deep: number
   flash: [number, number, number]
   time: number
+  // Sunlight on the ground, 0 at night.
+  day: number
 }
 const QUAD = `out vec2 uv; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1., gl_VertexID==2?3.:-1.); uv=p*.5+.5; gl_Position=vec4(p,0.,1.);}`
 const LIT = `
-uniform sampler2D scene, lamps; uniform vec4 view; uniform float night, deep, time; uniform vec3 flash;
+uniform sampler2D scene, lamps; uniform vec4 view; uniform float night, deep, time, day; uniform vec3 flash;
 float cloud(vec2 p){
   p += vec2(time*9., time*2.);
   return smoothstep(.1,.95, sin(p.x*.0061+1.7*sin(p.y*.0047))*sin(p.y*.0083+1.2*cos(p.x*.0039))+.25*sin(p.x*.017-p.y*.013));
@@ -40,6 +42,8 @@ vec3 lit(vec2 s){
   vec3 dark = mix(mix(sky, lake, water), land, ground);
   vec3 amb = mix(vec3(1.), dark, night);
   amb *= 1. - ground*.2*cloud(w)*(1.-.5*night);
+  // The low sun warms and lifts the slopes.
+  amb *= mix(vec3(1.), vec3(1.34,1.2,.98), day*ground);
   vec3 l = texture(lamps, t).rgb;
   // On the ground only pixels at the heart of a lamp count, so pale fur and
   // acorns stay unlit. Flames, sparks and lamps shine by themselves whatever the hour.
@@ -275,6 +279,7 @@ export function post(
     gl!.uniform1f(q.u('night'), g.night)
     gl!.uniform1f(q.u('deep'), g.deep)
     gl!.uniform1f(q.u('time'), g.time)
+    gl!.uniform1f(q.u('day'), g.day)
     gl!.uniform3f(q.u('flash'), ...g.flash)
   }
   function soften(pair: typeof near, passes: number) {

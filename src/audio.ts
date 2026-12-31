@@ -1,5 +1,5 @@
 import { Bark } from './bark'
-import { shells } from './fireworks'
+import { shells, lift } from './fireworks'
 import { spring, distance, grove } from './trail'
 import type { CampState } from './camp'
 import type { Walk } from './walk'
@@ -42,6 +42,7 @@ export class Soundscape {
   private nextStep = 0
   private previous = NaN
   private nextMix = 0
+  private nextSong = 0
   private nextBurst = 0
   muted = false
   unlock() {
@@ -166,7 +167,7 @@ export class Soundscape {
     this.skipArrival()
     this.engine = undefined
     this.previous = NaN
-    this.nextSnap = this.nextStep = this.nextMix = this.nextBurst = 0
+    this.nextSnap = this.nextStep = this.nextMix = this.nextSong = this.nextBurst = 0
     this.bark?.simmer(false)
     if (!this.context) return
     const now = this.context.currentTime
@@ -322,6 +323,38 @@ export class Soundscape {
     breath.stop(t + 1.3)
     o.onended = done
   }
+  // Three simple calls: a falling whistle, a quick trill and a two-note song.
+  private song(level: number) {
+    const c = this.context!
+    const kind = Math.floor(Math.random() * 3),
+      base = [2350, 3500, 2850][kind] * (0.94 + Math.random() * 0.14)
+    const notes = [2, 6, 3][kind]
+    const gap = [0.24, 0.075, 0.17][kind],
+      long = [0.17, 0.05, 0.13][kind]
+    const t = c.currentTime + 0.02
+    const out = c.createGain(),
+      stereo = c.createStereoPanner()
+    out.gain.value = level * (0.45 + Math.random() * 0.55)
+    stereo.pan.value = Math.random() * 1.5 - 0.75
+    out.connect(stereo).connect(this.close!)
+    const o = c.createOscillator(),
+      g = c.createGain()
+    o.type = 'sine'
+    g.gain.value = 0
+    o.connect(g).connect(out)
+    for (let i = 0; i < notes; i++) {
+      const at = t + i * gap
+      const f = base * [1 - i * 0.13, 1 + (i % 2) * 0.09, [1, 1.22, 0.9][i % 3]][kind]
+      o.frequency.setValueAtTime(f * 1.06, at)
+      o.frequency.exponentialRampToValueAtTime(f * 0.94, at + long)
+      g.gain.setValueAtTime(0, at)
+      g.gain.linearRampToValueAtTime(1, at + long * 0.25)
+      g.gain.linearRampToValueAtTime(0, at + long)
+    }
+    o.onended = () => out.disconnect()
+    o.start(t)
+    o.stop(t + notes * gap + 0.1)
+  }
   barkAtEdge() {
     if (!this.muted && !document.hidden) this.bark?.play()
   }
@@ -350,7 +383,7 @@ export class Soundscape {
     decay: number,
     delay = 0,
   ) {
-    if (this.voices.size >= 22 || level < 0.002) return
+    if (this.voices.size >= 36 || level < 0.002) return
     const t = this.context!.currentTime + delay
     const { src, filter, gain, stereo } = this.channel(type, freq, false)
     stereo.pan.value = pan(position)
@@ -461,6 +494,13 @@ export class Soundscape {
       (spring.x - p.x) / 250,
       1070 + 83 * Math.sin(t),
     )
+    // Birds answer the first light, then settle into the morning.
+    const { dawn } = clock
+    if (dawn && dawn.age > 9 && now >= this.nextSong) {
+      const chorus = Math.min(1, (dawn.age - 9) / 22) * (1 - 0.45 * dawn.day)
+      this.nextSong = now + 0.35 + Math.random() * (3.6 - 2.5 * chorus)
+      this.song(0.022 + 0.04 * chorus)
+    }
     if (!w.seated && p.moving && now >= this.nextStep) {
       this.nextStep = now + 0.325
       this.pulse(
@@ -480,7 +520,8 @@ export class Soundscape {
         const arrival = s.at + s.delay
         if (arrival <= this.previous || arrival > seconds) continue
         // Crowded shells melt into one roll instead of piling up.
-        if (s.fan || now < this.nextBurst) continue
+        if (s.fan || s.at > clock.sky.last + lift || now < this.nextBurst)
+          continue
         this.nextBurst = now + 0.2
         const dir = (s.x - p.x) / 580
         const level =

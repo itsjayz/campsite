@@ -1,4 +1,5 @@
 import { capture } from './capture.ts'
+import { sunriseAt, type Dawn } from './sunrise.ts'
 export const midnight = Date.parse('2027-01-01T00:00:00+05:30')
 export const duration = 300
 export type Mode = 'rehearsal' | 'live'
@@ -17,6 +18,8 @@ export function skyAt(clock: Timing, now: number) {
     night: f * f * (3 - 2 * f),
     deep: g * g * (3 - 2 * g),
     finished: seconds >= duration,
+    // No shell is launched after this moment of the show.
+    last: Infinity,
   }
 }
 
@@ -32,7 +35,10 @@ export function entryClock(now: number): Timing {
 export class Evening {
   clock: Timing
   sky: ReturnType<typeof skyAt>
-  morning = false
+  // Set from first light until night is asked for again.
+  dawn: Dawn | null = null
+  private risen = 0
+  private from = { night: 1, deep: 1, seconds: 0 }
   private fresh = false
   private entered = false
   constructor() {
@@ -45,17 +51,36 @@ export class Evening {
   }
   rehearse(lead: number, morning = false) {
     this.fresh = false
-    this.morning = morning
+    this.dawn = null
     this.clock = { mode: 'rehearsal', target: Date.now() + lead * 1000 }
     this.update()
+    if (morning) this.sunrise(1000)
     this.entered = true
   }
   update() {
-    this.sky = this.morning
-      ? { night: 0, deep: 0, seconds: 21600, finished: true }
-      : skyAt(this.clock, Date.now())
+    this.sky = skyAt(this.clock, Date.now())
+    if (this.dawn) {
+      const { night, deep, seconds } = this.from
+      this.dawn = sunriseAt((Date.now() - this.risen) / 1000, night, deep)
+      // Shells already in the air finish. The rest of the show is over.
+      this.sky.night = this.dawn.night
+      this.sky.deep = this.dawn.deep
+      this.sky.last = seconds
+    }
     if (!this.entered && this.clock.mode === 'live' && this.sky.seconds >= 0)
       this.sky = { ...this.sky, seconds: -2, finished: false }
+  }
+  // Begin the sunrise from whatever the sky looks like now.
+  sunrise(age = 0) {
+    const { night, deep, seconds } = this.sky
+    this.from = { night, deep, seconds }
+    this.risen = Date.now() - age * 1000
+    this.dawn = sunriseAt(age, night, deep)
+    this.update()
+  }
+  nightfall() {
+    this.dawn = null
+    this.update()
   }
   arrive() {
     if (this.entered) return
@@ -67,7 +92,8 @@ export class Evening {
     }
   }
   get label() {
-    if (this.morning) return 'Morning · Rehearsal'
+    if (this.dawn)
+      return this.dawn.done ? 'New Year morning' : 'Sunrise · 1 January 2027'
     if (this.clock.mode === 'rehearsal') return 'Rehearsal · Midnight IST'
     if (this.sky.finished) return 'Midnight show · Ended'
     if (this.clock.target > midnight) return 'New Year fireworks · 5 minutes'

@@ -41,6 +41,12 @@ export class CampState {
   setup = 0
 
   private satAt = -5
+  private morningChai = false
+  // How far the sunrise has put the fire out. One fire per sunrise: anything
+  // lit afterwards burns as usual.
+  private fading = 0
+  private sunOut = false
+  private kept = 0
   fire = 0
   kettle: 'packed' | 'heating' | 'ready' | 'poured' = 'packed'
   panel: 'bag' | 'fire' | 'crackers' | 'cook' | null = null
@@ -131,7 +137,9 @@ export class CampState {
   }
   // Firelight eases down over the last stretch of the burn.
   get blaze() {
-    return this.fire === 3 ? 0.42 + 0.58 * Math.min(1, this.remaining / low) : 1
+    if (this.fire !== 3) return 1
+    const full = 0.42 + 0.58 * Math.min(1, this.remaining / low)
+    return full * (1 - 0.92 * this.fading)
   }
   update(dt: number, _player?: Point) {
     this.time += dt
@@ -192,6 +200,9 @@ export class CampState {
     if (this.atCamp(w)) {
       if (this.setup < 4) return 'E  ·  ' + tasks[this.setup]
       const rest = w.nearChair ? '     /     R  ·  Rest' : ''
+      // Daylight needs no fire, so nothing nags for one.
+      if (!this.fire && !this.wood && this.sunOut)
+        return rest.replace(/^[\s/]+/, '')
       if (this.fire < 3)
         return (
           (this.wood
@@ -211,7 +222,11 @@ export class CampState {
             : 'K  ·  Eat ' + this.dish.toLowerCase()) + rest
         )
       if (this.kettle === 'packed')
-        return 'E  ·  Brew chai     /     K  ·  Cook' + rest
+        return (
+          (this.morningChai ? 'E  ·  Brew morning chai' : 'E  ·  Brew chai') +
+          '     /     K  ·  Cook' +
+          rest
+        )
       if (this.kettle === 'heating') return 'Chai is simmering…' + rest
       if (this.kettle === 'ready') return 'E  ·  Pour chai'
       if (w.nearChair) return 'E  ·  Sit by the fire     /     K  ·  Cook'
@@ -250,6 +265,41 @@ export class CampState {
     this.noteAt = this.time
     this.note = index
     return true
+  }
+  // A new day empties the old cup, so there is chai to brew at sunrise.
+  freshen(w: Walk) {
+    if (this.morningChai || w.seated || this.kettle !== 'poured') return
+    // It takes a fire lit after sunrise.
+    if (!this.sunOut || this.fire !== 3) return
+    if (this.pour > 0) return
+    this.kettle = 'packed'
+    this.morningChai = true
+  }
+  settleFire(embers: number) {
+    if (this.sunOut) return
+    // Never put out a pot that is still on the flame.
+    const busy =
+      this.kettle === 'heating' || this.kettle === 'ready' || this.cooking > 0
+    this.fading = this.fire === 3 ? Math.min(embers, busy ? 0.8 : 1) : 0
+    if (embers < 1 || this.fading === 0.8) return
+    this.sunOut = true
+    if (this.fire !== 3) return
+    this.kept = this.remaining
+    this.fading = 0
+    this.fire = 0
+    this.burnUntil = this.time
+    this.smokeUntil = this.time + 2.55
+  }
+  nightfall() {
+    // Going back to night brings back the fire the sun put out.
+    if (this.sunOut && this.kept && !this.fire) {
+      this.fire = 3
+      this.burnUntil = this.time + this.kept
+      this.smokeUntil = 0
+    }
+    this.sunOut = false
+    this.fading = this.kept = 0
+    this.morningChai = false
   }
   rest(w: Walk) {
     if (this.panel || this.setup < 4 || !w.nearChair || w.seated) return
