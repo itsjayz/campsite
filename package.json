@@ -1,0 +1,21 @@
+{
+  "name": "game",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "build:foundation": "tsc && vite build --mode foundation --outDir ../review/phase-0",
+    "preview:foundation": "vite preview ../review/phase-0 --outDir . --port 4180 --strictPort",
+    "test": "node --test walk.test.ts"
+  },
+  "devDependencies": {
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "phaser": "^3.90.0"
+  }
+}

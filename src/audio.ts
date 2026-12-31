@@ -1,0 +1,463 @@
+import { Bark } from './bark'
+import { shells } from './fireworks'
+import { spring, distance, grove } from './trail'
+import type { CampState } from './camp'
+import type { Walk } from './walk'
+import type { Evening } from './clock'
+import { beats } from './arrival'
+import type { Bang } from './crackers'
+
+const pan = (x: number) => Math.max(-0.93, Math.min(0.93, x))
+type Channel = {
+  gain: GainNode
+  filter: BiquadFilterNode
+  stereo: StereoPannerNode
+  src: AudioBufferSourceNode
+}
+
+// The wind, leaves, water, fire and short impacts share one noise buffer.
+// They read different stretches through separate filters and envelopes.
+export class Soundscape {
+  private context?: AudioContext
+  private master?: GainNode
+  private bark?: Bark
+  private noise?: AudioBuffer
+  private air!: Channel
+  private leaves!: Channel
+  private water!: Channel
+  private fire!: Channel
+  private voices = new Set<AudioBufferSourceNode>()
+  private close?: GainNode
+  private engine?: { gain: GainNode; stop: (at: number) => void }
+  private strings = new Map<number, AudioBuffer>()
+  private sounding = 0
+  private strumming?: GainNode
+  private nextSnap = 0
+  private nextStep = 0
+  private previous = NaN
+  private nextMix = 0
+  muted = false
+  unlock() {
+    if (!window.AudioContext) return
+    if (!this.context) {
+      const c = (this.context = new AudioContext())
+      this.master = c.createGain()
+      this.master.gain.value = this.muted || document.hidden ? 0 : 2.1
+      this.master.connect(c.destination)
+      const closeSounds = c.createGain()
+      closeSounds.gain.value = 0.57
+      closeSounds.connect(this.master)
+      this.close = closeSounds
+      this.bark = new Bark(c, closeSounds)
+      this.noise = c.createBuffer(1, c.sampleRate * 6, c.sampleRate)
+      const data = this.noise.getChannelData(0)
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      this.air = this.channel('lowpass', 280)
+      this.leaves = this.channel('bandpass', 1760)
+      this.water = this.channel('bandpass', 740)
+      this.fire = this.channel('lowpass', 445)
+      this.volume()
+    }
+    if (this.context.state === 'suspended') void this.context.resume()
+  }
+  private volume() {
+    if (this.context)
+      this.master!.gain.setTargetAtTime(
+        this.muted || document.hidden ? 0 : 2.1,
+        this.context.currentTime,
+        0.02,
+      )
+  }
+  toggle() {
+    this.muted = !this.muted
+    if (this.muted) this.bark?.simmer(false)
+    this.volume()
+  }
+  visibility = () => {
+    this.previous = NaN
+    if (document.hidden) this.bark?.simmer(false)
+    this.volume()
+  }
+  destroy() {
+    if (this.context) void this.context.close()
+  }
+  // A single-cylinder thump that climbs the ramp, idles and cuts, followed
+  // by the stand, the dog landing and the engine ticking as it cools.
+  arrival() {
+    const c = this.context
+    if (!c || this.engine) return
+    const t = c.currentTime + 0.05
+    const gain = c.createGain(),
+      filter = c.createBiquadFilter(),
+      stereo = c.createStereoPanner()
+    filter.type = 'lowpass'
+    filter.Q.value = 2.2
+    filter.frequency.setValueAtTime(240, t)
+    filter.frequency.linearRampToValueAtTime(430, t + beats.arrive - 0.8)
+    filter.frequency.linearRampToValueAtTime(190, t + beats.arrive)
+    stereo.pan.setValueAtTime(0.75, t)
+    stereo.pan.linearRampToValueAtTime(0.12, t + beats.arrive)
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.exponentialRampToValueAtTime(0.07, t + 1.2)
+    gain.gain.linearRampToValueAtTime(0.2, t + beats.arrive - 0.6)
+    gain.gain.linearRampToValueAtTime(0.12, t + beats.arrive)
+    gain.gain.setValueAtTime(0.12, t + beats.cut - 0.05)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + beats.cut + 0.3)
+    filter.connect(gain).connect(stereo).connect(this.master!)
+    const oscillators = [
+      ['sawtooth', 1, 1],
+      ['square', 2, 0.28],
+      ['sine', 0.5, 0.9],
+    ].map(([type, mult, level]) => {
+      const o = c.createOscillator(),
+        g = c.createGain()
+      o.type = type as OscillatorType
+      const f = (v: number) => v * (mult as number)
+      o.frequency.setValueAtTime(f(21), t)
+      o.frequency.linearRampToValueAtTime(f(27), t + beats.arrive - 1.1)
+      o.frequency.linearRampToValueAtTime(f(15), t + beats.arrive)
+      o.frequency.linearRampToValueAtTime(f(12.5), t + beats.cut + 0.3)
+      g.gain.value = level as number
+      o.connect(g).connect(filter)
+      o.start(t)
+      o.stop(t + beats.cut + 0.4)
+      return o
+    })
+    this.engine = {
+      gain,
+      stop: (at) => {
+        gain.gain.cancelScheduledValues(at)
+        gain.gain.setTargetAtTime(0.0001, at, 0.05)
+        for (const o of oscillators) o.stop(at + 0.3)
+      },
+    }
+    const at = (s: number) => s - (c.currentTime - t) + 0.05
+    this.pulse('highpass', 2600, 0.09, 0.1, 0.002, 0.05, at(beats.stand))
+    this.pulse('lowpass', 330, 0.2, 0.1, 0.004, 0.12, at(beats.stand))
+    this.pulse('lowpass', 260, 0.16, 0, 0.01, 0.14, at(beats.land))
+    this.pulse('bandpass', 1450, 0.04, 0, 0.01, 0.1, at(beats.land + 0.05))
+    for (const s of [5.7, 6.8, 7.9])
+      this.pulse('bandpass', 3400, 0.025, 0.15, 0.001, 0.03, at(s))
+  }
+  skipArrival() {
+    if (this.context && this.engine) this.engine.stop(this.context.currentTime)
+  }
+  resetTake() {
+    this.skipArrival()
+    this.engine = undefined
+    this.previous = NaN
+    this.nextSnap = this.nextStep = this.nextMix = 0
+    this.bark?.simmer(false)
+    if (!this.context) return
+    const now = this.context.currentTime
+    for (const v of this.voices) v.stop(now)
+    this.voices.clear()
+    this.fire.gain.gain.setTargetAtTime(0, now, 0.02)
+  }
+  // Fan the strings out across a single hand stroke, gently damping
+  // the previous chord so rapid changes never stack at full volume.
+  strum(strings: readonly number[]) {
+    const c = this.context
+    if (!c || this.muted || document.hidden) return
+    const tone = c.createBiquadFilter()
+    tone.type = 'lowpass'
+    tone.frequency.value = 2080
+    const gain = c.createGain()
+    gain.gain.value = 0.245
+    tone.connect(gain).connect(this.close!)
+    const notes = strings.map((n) => this.pluck(440 * 2 ** ((n - 69) / 12)))
+    const t = c.currentTime
+    this.strumming?.gain.setTargetAtTime(0, t, 0.04)
+    this.strumming = gain
+    notes.forEach((buffer, i) => {
+      const voice = c.createBufferSource()
+      voice.buffer = buffer
+      voice.connect(tone)
+      this.voices.add(voice)
+      voice.onended = () => {
+        this.voices.delete(voice)
+        if (i === notes.length - 1) {
+          gain.disconnect()
+          if (this.strumming === gain) this.strumming = undefined
+        }
+      }
+      voice.start(t + i * 0.017)
+    })
+  }
+  // Plucked strings use Karplus-Strong. The bansuri is a breathy sine with a
+  // small glide into the note and a late vibrato. D pentatonic, as in raag
+  // Bhoopali: Sa Re Ga Pa Dha.
+  note(kind: 'guitar' | 'flute', index: number) {
+    const c = this.context
+    if (!c || this.muted || document.hidden || this.sounding > 7) return
+    const f = [293.66, 329.63, 369.99, 440, 493.88][index]
+    const t = c.currentTime
+    const out = c.createGain(),
+      stereo = c.createStereoPanner()
+    stereo.pan.value = -0.08
+    out.connect(stereo).connect(this.close!)
+    this.sounding++
+    const done = () => {
+      this.sounding--
+      out.disconnect()
+    }
+    if (kind === 'guitar') {
+      const src = c.createBufferSource()
+      src.buffer = this.pluck(f / 2)
+      const tone = c.createBiquadFilter()
+      tone.type = 'lowpass'
+      tone.frequency.value = 1850
+      out.gain.value = 0.55
+      src.connect(tone).connect(out)
+      src.onended = done
+      src.start(t)
+      return
+    }
+    const o = c.createOscillator(),
+      over = c.createOscillator(),
+      lfo = c.createOscillator(),
+      depth = c.createGain(),
+      soft = c.createGain()
+    o.type = 'sine'
+    over.type = 'triangle'
+    o.frequency.setValueAtTime(f * 0.982, t)
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.13)
+    over.frequency.setValueAtTime(f * 2 * 0.982, t)
+    over.frequency.exponentialRampToValueAtTime(f * 2, t + 0.13)
+    lfo.frequency.value = 5.1
+    depth.gain.setValueAtTime(0, t)
+    depth.gain.linearRampToValueAtTime(f * 0.006, t + 0.6)
+    lfo.connect(depth)
+    depth.connect(o.frequency)
+    soft.gain.value = 0.07
+    o.connect(out)
+    over.connect(soft).connect(out)
+    const breath = c.createBufferSource(),
+      band = c.createBiquadFilter(),
+      air = c.createGain()
+    breath.buffer = this.noise!
+    band.type = 'bandpass'
+    band.frequency.value = f * 2
+    band.Q.value = 1.6
+    air.gain.setValueAtTime(0.0001, t)
+    air.gain.exponentialRampToValueAtTime(0.05, t + 0.05)
+    air.gain.exponentialRampToValueAtTime(0.012, t + 0.3)
+    breath.connect(band).connect(air).connect(out)
+    out.gain.setValueAtTime(0.0001, t)
+    out.gain.exponentialRampToValueAtTime(0.2, t + 0.09)
+    out.gain.setValueAtTime(0.2, t + 0.75)
+    out.gain.exponentialRampToValueAtTime(0.0001, t + 1.25)
+    for (const n of [o, over, lfo]) {
+      n.start(t)
+      n.stop(t + 1.3)
+    }
+    breath.start(t, Math.random() * 4)
+    breath.stop(t + 1.3)
+    o.onended = done
+  }
+  private pluck(f: number) {
+    const cached = this.strings.get(f)
+    if (cached) return cached
+    const c = this.context!
+    const rate = c.sampleRate,
+      period = Math.round(rate / f)
+    const buffer = c.createBuffer(1, Math.floor(rate * 2.6), rate)
+    const y = buffer.getChannelData(0)
+    for (let i = 0; i < period; i++)
+      y[i] = (Math.random() + Math.random() - 1) * 0.5
+    for (let i = period; i < y.length; i++)
+      y[i] =
+        0.4985 * (y[i - period] + y[i - period - 1 < 0 ? 0 : i - period - 1])
+    for (let i = 0; i < 64; i++) y[i] *= i / 64
+    this.strings.set(f, buffer)
+    return buffer
+  }
+  barkAtEdge() {
+    if (!this.muted && !document.hidden) this.bark?.play()
+  }
+  private channel(type: BiquadFilterType, freq: number, loop = true) {
+    const c = this.context!
+    const src = c.createBufferSource(),
+      filter = c.createBiquadFilter(),
+      gain = c.createGain(),
+      stereo = c.createStereoPanner()
+    src.buffer = this.noise!
+    src.loop = loop
+    filter.type = type
+    filter.frequency.value = freq
+    filter.Q.value = type === 'bandpass' ? 1.1 : 0.3
+    gain.gain.value = 0
+    src.connect(filter).connect(gain).connect(stereo).connect(this.master!)
+    if (loop) src.start(0, Math.random() * 5)
+    return { src, filter, gain, stereo }
+  }
+  private pulse(
+    type: BiquadFilterType,
+    freq: number,
+    level: number,
+    position: number,
+    attack: number,
+    decay: number,
+    delay = 0,
+  ) {
+    if (this.voices.size >= 22 || level < 0.002) return
+    const t = this.context!.currentTime + delay
+    const { src, filter, gain, stereo } = this.channel(type, freq, false)
+    stereo.pan.value = pan(position)
+    filter.frequency.setValueAtTime(freq, t)
+    filter.frequency.exponentialRampToValueAtTime(freq * 0.46, t + decay)
+    gain.gain.setValueAtTime(0, t)
+    gain.gain.linearRampToValueAtTime(level, t + attack)
+    gain.gain.exponentialRampToValueAtTime(0.00001, t + attack + decay)
+    this.voices.add(src)
+    src.onended = () => this.voices.delete(src)
+    src.start(t, Math.random() * 2.5)
+    src.stop(t + attack + decay + 0.01)
+  }
+  // Short shaped bursts for the firecrackers, on the shared noise buffer.
+  crackers(bangs: Bang[], listener: number) {
+    if (!this.context || this.muted || document.hidden) return
+    for (const { sound, level, x } of bangs) {
+      const at = (x - listener) / 330
+      if (sound === 'light')
+        this.pulse('highpass', 3100, 0.08 * level, at, 0.03, 0.22)
+      else if (sound === 'fizz')
+        this.pulse(
+          'highpass',
+          3600 + Math.random() * 1700,
+          0.17 * level,
+          at,
+          0.02,
+          0.09,
+        )
+      else if (sound === 'whirr')
+        this.pulse(
+          'bandpass',
+          1500 + Math.random() * 1300,
+          0.24 * level,
+          at,
+          0.012,
+          0.06,
+        )
+      else if (sound === 'whoosh') {
+        this.pulse('bandpass', 2700, 0.22 * level, at, 0.12, 0.95)
+        this.pulse('highpass', 4200, 0.06 * level, at, 0.05, 0.6)
+      } else if (sound === 'crack') {
+        this.pulse('highpass', 1500, 0.4 * level, at, 0.001, 0.05)
+        this.pulse('lowpass', 620, 0.42 * level, at, 0.001, 0.09)
+      } else if (sound === 'pop')
+        this.pulse('lowpass', 420, 0.55 * level, at, 0.002, 0.16)
+      else {
+        this.pulse('lowpass', 210, 1.15 * level, at, 0.008, 1.2)
+        this.pulse('bandpass', 520, 0.24 * level, at, 0.004, 0.4)
+        for (let i = 0; i < 4; i++)
+          this.pulse(
+            'highpass',
+            3000,
+            0.045 * level,
+            at,
+            0.002,
+            0.05,
+            0.45 + i * 0.13 + Math.random() * 0.1,
+          )
+      }
+    }
+  }
+  update(w: Walk, state: CampState, clock: Evening, gust: number) {
+    const c = this.context
+    if (!c || document.hidden || this.muted) {
+      this.previous = NaN
+      return
+    }
+    const now = c.currentTime
+    if (now < this.nextMix) return
+    this.nextMix = now + 0.04
+    const p = w.player,
+      t = state.time
+    const exposure = 0.64 + 0.36 * Math.min(1, distance(p, grove) / 315)
+    const breeze =
+      exposure *
+      (0.68 +
+        0.18 * Math.sin(t * 0.64) +
+        0.12 * Math.sin(t * 1.73) +
+        gust * 0.58)
+    function mix(ch: Channel, level: number, position: number, hz: number) {
+      ch.gain.gain.setTargetAtTime(level, now, 0.16)
+      ch.stereo.pan.setTargetAtTime(pan(position), now, 0.17)
+      ch.filter.frequency.setTargetAtTime(hz, now, 0.23)
+    }
+    mix(this.air, 0.26 * breeze, Math.sin(0.35 * t) * 0.42, 164 + breeze * 233)
+    mix(
+      this.leaves,
+      0.012 * breeze + 0.022 * gust,
+      Math.sin(0.71 * t) * 0.6,
+      1280 + 680 * breeze,
+    )
+    mix(
+      this.water,
+      0.16 * Math.max(0, 1 - distance(p, spring) / 431) ** 2,
+      (spring.x - p.x) / 250,
+      1070 + 83 * Math.sin(t),
+    )
+    if (!w.seated && p.moving && now >= this.nextStep) {
+      this.nextStep = now + 0.325
+      this.pulse(
+        'bandpass',
+        1120 + Math.random() * 950,
+        0.047,
+        Math.random() * 0.32 - 0.16,
+        0.024,
+        0.21,
+      )
+      this.pulse('lowpass', 405, 0.13, 0, 0.014, 0.17)
+    }
+    const seconds = clock.sky.seconds
+    if (seconds > this.previous && seconds - this.previous < 0.32) {
+      for (const s of shells) {
+        const arrival = s.at + s.delay
+        if (arrival <= this.previous || arrival > seconds) continue
+        const dir = (s.x - p.x) / 580
+        const level =
+          (s.radius / 55) *
+          (1 - 0.55 * Math.min(1, Math.abs(dir))) *
+          (p.y > 600 ? 0.5 : 1)
+        this.pulse('lowpass', 192, 1.45 * level, dir, 0.015, 1.7)
+        this.pulse('bandpass', 391, 0.26 * level, dir, 0.007, 0.64)
+        this.pulse('lowpass', 139, 0.52 * level, -dir * 0.5, 0.075, 2.4, 0.24)
+      }
+    }
+    this.previous = seconds
+    this.bark!.simmer(
+      (state.kettle === 'heating' || state.cooking > 0) &&
+        state.fire === 3 &&
+        state.atCamp(w),
+    )
+    if (!w.site) return
+    const heat =
+      [0, 0.16, 0.5, 1][state.fire] *
+      state.blaze *
+      Math.max(0, 1 - distance(w.site, p) / 399) ** 2
+    const dir = (w.site.x - p.x) / 234
+    mix(
+      this.fire,
+      heat * (0.23 + 0.05 * Math.sin(t * 4.3)),
+      dir,
+      431 + 54 * Math.sin(t * 1.4),
+    )
+    if (heat > 0.02 && now > this.nextSnap) {
+      this.nextSnap = now + 0.055 + Math.random() ** 2 * 0.51
+      const level = heat * (0.08 + 0.29 * Math.random())
+      const side = dir + Math.random() * 0.25 - 0.125
+      this.pulse(
+        'bandpass',
+        850 + Math.random() * 2850,
+        level,
+        side,
+        0.001,
+        0.035 + Math.random() * 0.1,
+      )
+      if (Math.random() < 0.38)
+        this.pulse('highpass', 2460, level * 0.29, side, 0.001, 0.043, 0.027)
+    }
+  }
+}
