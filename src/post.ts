@@ -47,7 +47,9 @@ vec3 lit(vec2 s){
   float self_ = smoothstep(.72,1., m)*smoothstep(.12,.5, m-n) + smoothstep(.93,1.,n);
   self_ *= mix(1., smoothstep(.4,.72, max(l.r,max(l.g,l.b))), ground);
   amb = mix(amb, max(amb,vec3(1.2)), min(1.,self_)*night);
-  amb += flash*(ground*.5+water*.45+.05);
+  // Bursts catch the snow and the misty shore as well as the ground.
+  float peaks = smoothstep(-225., -120., w.y)*(1.-ground)*(1.-water);
+  amb += flash*(ground*.62+water*.4+peaks*.3+.05);
   // The camp art already carries painted firelight, so lamps lift dark ground
   // well above its evening tone but only bring bright paint back to full.
   float lum = dot(c, vec3(.35,.5,.15));

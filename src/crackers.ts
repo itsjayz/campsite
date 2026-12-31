@@ -1,5 +1,6 @@
 import { projected } from './elevation.ts'
 import { distance, visible, pines, campSolids } from './trail.ts'
+import { glows, styles, type Gleam } from './fireworks.ts'
 import type { Point } from './world.ts'
 
 export const box = [
@@ -13,13 +14,17 @@ export const box = [
 const [SPARKLER, FOUNTAIN, SPINNER, ROCKET, STRING, SHOTS] = [0, 1, 2, 3, 4, 5]
 // Seconds from touching the flame to the first spark, then the show itself.
 export const fuse = [0.5, 1.5, 1.4, 1.5, 1.6, 1.6]
-export const show = [15, 7.5, 6, 4.3, 5, 9.2]
-export const climb = 1.15
+export const show = [15, 7.5, 6, 6.1, 5, 10.1]
+// Rockets and sky shots rise in silence. The burst is far off, so its sound
+// follows the light.
+export const lag = 0.5
+// Slow enough to follow all the way up and wait for the burst.
+export const climb = 2.1
 export const links = 28
 export const linkAt = (i: number) => 0.13 * i + 0.05 * Math.sin(i * 2.7)
 export const shots = 7
 export const shotAt = (i: number) => i * 0.85
-export const shotRise = 0.72
+export const shotRise = 1
 
 export type Cracker = {
   kind: number
@@ -32,12 +37,11 @@ export type Cracker = {
   seed: number
 }
 export type Bang = {
-  sound: 'light' | 'fizz' | 'whirr' | 'crack' | 'whoosh' | 'boom' | 'pop'
+  sound: 'light' | 'fizz' | 'whirr' | 'crack' | 'boom'
   level: number
   x: number
 }
 type Lamp = { x: number; y: number; r: number; color: string; a: number }
-const glow = ['ffbc74', 'ff8b78', '7fdce6', 'cfa6ff', 'ffc36c']
 
 export class Crackers {
   live: Cracker[] = []
@@ -137,8 +141,8 @@ export class Crackers {
     return {
       x: k.ground.x + (rocket ? 26 * s : (i - 3) * 46 + 12 * s),
       y: k.ceiling + (rocket ? 0 : 30 + 26 * Math.sin(i * 2.4)),
-      radius: rocket ? 72 : 40 + 6 * s,
-      style: (k.seed + i) % 5,
+      radius: rocket ? 112 : 64 + 9 * s,
+      style: (k.seed + i) % styles,
       seed: k.seed + i * 17,
     }
   }
@@ -146,8 +150,11 @@ export class Crackers {
     const from = this.previous
     this.previous = time
     const sounds: Bang[] = []
-    const add = (sound: Bang['sound'], level: number, x: number) =>
-      sounds.push({ sound, level, x })
+    const add = (
+      sound: Bang['sound'],
+      level: number,
+      x: number,
+    ) => sounds.push({ sound, level, x })
     const tick = time >= this.nextFizz
     if (tick) this.nextFizz = time + 0.07
     for (const k of this.live) {
@@ -155,25 +162,23 @@ export class Crackers {
       const crossed = (t: number) => start + t > from && start + t <= time
       const t = time - start
       const x = k.ground.x
-      if (k.at > from && k.at <= time) add('light', 0.5, x)
-      if (tick && t < 0) add('fizz', 0.12, x)
+      const flies = k.kind === ROCKET || k.kind === SHOTS
+      if (!flies && k.at > from && k.at <= time) add('light', 0.5, x)
+      if (!flies && tick && t < 0) add('fizz', 0.12, x)
       if (tick && t >= 0 && t < show[k.kind]) {
         if (k.kind === SPARKLER) add('fizz', 0.22, x)
         if (k.kind === FOUNTAIN) add('fizz', 0.62 * this.strength(k, time), x)
         if (k.kind === SPINNER) add('whirr', this.strength(k, time), x)
       }
       if (k.kind === ROCKET) {
-        if (crossed(0)) add('whoosh', 1, x)
-        if (crossed(climb + 0.12)) add('boom', 1, x)
-        if (crossed(climb + 0.7)) add('crack', 0.25, x)
+        if (crossed(climb + lag)) add('boom', 1, x)
       }
       if (k.kind === STRING)
         for (let i = 0; i < links; i++)
           if (crossed(linkAt(i))) add('crack', 0.6 + 0.4 * Math.sin(i * 5), x)
       if (k.kind === SHOTS)
         for (let i = 0; i < shots; i++) {
-          if (crossed(shotAt(i))) add('pop', 0.8, x)
-          if (crossed(shotAt(i) + shotRise + 0.08)) add('boom', 0.5, x)
+          if (crossed(shotAt(i) + shotRise + lag)) add('boom', 0.6, x)
         }
     }
     this.live = this.live.filter((k) => this.age(k, time) < show[k.kind])
@@ -189,7 +194,7 @@ export class Crackers {
     const lamps: Lamp[] = []
     const flash: [number, number, number] = [0, 0, 0]
     const sky = (style: number, a: number) => {
-      const c = glow[style]
+      const c = glows[style]
       for (let i = 0; i < 3; i++)
         flash[i] += (a * parseInt(c.slice(i * 2, i * 2 + 2), 16)) / 255
     }
@@ -230,11 +235,11 @@ export class Crackers {
           lamps.push({
             x: b.x,
             y: b.y,
-            r: 270,
-            color: glow[b.style],
-            a: 0.7 * a,
+            r: 390,
+            color: glows[b.style],
+            a: 0.8 * a,
           })
-          sky(b.style, 0.62 * a)
+          sky(b.style, 0.85 * a)
         }
       }
       if (k.kind === STRING)
@@ -251,10 +256,25 @@ export class Crackers {
             lamps.push({ x, y: y - 14, r: 110, color: 'ffc88a', a: 1 - d * 5 })
           const e = d - shotRise
           if (e >= 0 && e < 2)
-            sky(this.burst(k, i).style, 0.3 * Math.exp(-e * 2.4))
+            sky(this.burst(k, i).style, 0.42 * Math.exp(-e * 2.2))
         }
     }
     return { lamps, flash }
+  }
+  // Open bursts, as the lake sees them.
+  gleams(time: number) {
+    const list: Gleam[] = []
+    for (const k of this.live) {
+      if (k.kind !== ROCKET && k.kind !== SHOTS) continue
+      const t = this.age(k, time)
+      for (let i = 0; i < (k.kind === ROCKET ? 1 : shots); i++) {
+        const age = t - (k.kind === ROCKET ? climb : shotAt(i) + shotRise)
+        if (age < 0 || age > 3) continue
+        const { x, radius, style } = this.burst(k, i)
+        list.push({ x, radius, style, a: Math.exp(-age * 1.35) })
+      }
+    }
+    return list
   }
 }
 export const rise = (u: number) => 1 - (1 - u) ** 1.7

@@ -1,5 +1,5 @@
 import { brush, random } from '../pixels'
-import { shell } from '../fireworks'
+import { burst } from '../fireworks'
 import {
   climb,
   fuse,
@@ -251,7 +251,7 @@ function draw(c: C, k: Cracker, box: Crackers, time: number, hand: Point) {
       dot(p.x - 1, p.y - 9, 'd8483f', 4, 3)
     } else {
       c.globalCompositeOperation = 'lighter'
-      shell(c, b, t - climb)
+      burst(c, b, t - climb)
       c.globalAlpha = 1
       c.globalCompositeOperation = 'source-over'
     }
@@ -315,7 +315,7 @@ function draw(c: C, k: Cracker, box: Crackers, time: number, hand: Point) {
             3,
           )
         }
-      else if (d - shotRise < 2.95) shell(c, b, d - shotRise)
+      else burst(c, b, d - shotRise)
       c.globalAlpha = 1
     }
     c.globalCompositeOperation = 'source-over'

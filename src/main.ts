@@ -26,10 +26,11 @@ import { grass, PATCH } from './grass'
 import { post } from './post'
 import { Torch } from './torch'
 import { Crackers } from './crackers'
+import { reflections } from './reflections'
 import { crackerShow } from './assets/crackers'
 import { wildlife } from './assets/wildlife'
 import { piece } from './assets/crackers'
-import { skyFlash } from './fireworks'
+import { skyFlash, thrifty } from './fireworks'
 import { touch } from './device'
 import { stage as fitStage, goLandscape, canFullscreen } from './layout'
 import { touchControls } from './touchUI'
@@ -225,6 +226,12 @@ class Camp extends Phaser.Scene {
       )
       if (refused) this.state.say(refused)
     }
+    if (touch) thrifty()
+    reflections(world, this.evening, () =>
+      crackers
+        .gleams(this.state.time)
+        .map((g) => ({ ...g, x: g.x - world.far.x })),
+    )
     world.viewLayer(
       'crackers',
       2990,

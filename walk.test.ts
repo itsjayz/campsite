@@ -331,7 +331,7 @@ test('prop placement, fire and smoke follow hand contact and rapid selections pl
 })
 
 import { midnight, skyAt, startClock, duration } from './src/clock.ts'
-import { shells } from './src/fireworks.ts'
+import { burn as glitter, shells } from './src/fireworks.ts'
 
 test('India live midnight is absolute and keeps time while a running tab is paused', () => {
   assert.equal(new Date(midnight).toISOString(), '2026-12-31T18:30:00.000Z')
@@ -376,7 +376,7 @@ test('fireworks include five full minutes, a midnight cluster above each clearin
     )
   for (const s of shells) {
     assert.ok(s.delay > 1 && s.delay < 2)
-    assert.ok(s.at + 2.95 <= duration)
+    assert.ok(s.at + glitter <= duration)
   }
 })
 
@@ -592,7 +592,7 @@ test('instruments only come out seated, cycle guitar, bansuri, away and play not
 })
 
 test('every firecracker burns its fuse, performs, sounds and clears away', async () => {
-  const { Crackers, box, fuse, show, links, shots } =
+  const { Crackers, box, climb, fuse, show, links, shots } =
     await import('./src/crackers.ts')
   const spot = { x: 320, y: 300 }
   const heard: Record<number, string[]> = {}
@@ -620,6 +620,10 @@ test('every firecracker burns its fuse, performs, sounds and clears away', async
   const count = (kind: number, s: string) =>
     heard[kind].filter((v) => v === s).length
   assert.equal(count(3, 'boom'), 1)
+  // Nothing is heard of the climb, only the burst.
+  assert.deepEqual(heard[3], ['boom'])
+  assert.deepEqual([...new Set(heard[5])], ['boom'])
+  assert.ok(climb >= 2, 'the rocket takes its time before the burst')
   assert.equal(count(4, 'crack'), links)
   assert.equal(count(5, 'boom'), shots)
 })
@@ -693,7 +697,7 @@ test('the night deepens only as midnight nears and never brightens again', async
 
 import { isShortcut, shortcuts, stageTake } from './src/capture.ts'
 import { Evening } from './src/clock.ts'
-import { Crackers } from './src/crackers.ts'
+import { Crackers, climb, fuse, lag } from './src/crackers.ts'
 import { Torch } from './src/torch.ts'
 
 test('capture keys are opt-in and do not consume gameplay controls', () => {
@@ -824,7 +828,10 @@ test('a planted rocket waits for hand contact and cannot be lit remotely', () =>
   assert.equal(b.light(3, 91, p, d, -180), '')
   assert.equal(b.planted, null)
   assert.equal(b.live.length, 1)
-  assert.ok(b.update(94).some((v) => v.sound === 'boom'))
+  const heard = (t: number) => b.update(t).map((v) => v.sound)
+  const burst = 91 + fuse[3] + climb + lag
+  assert.ok(!heard(burst - 0.1).includes('boom'), 'silent until it opens')
+  assert.ok(heard(burst + 0.2).includes('boom'))
 })
 test('the dismount stays beside the seat and rounds the wheel before turning', () => {
   const a = new Arrival()

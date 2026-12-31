@@ -9,6 +9,7 @@ import { pluck, stroke } from './strings'
 import type { Bang } from './crackers'
 
 const pan = (x: number) => Math.max(-0.93, Math.min(0.93, x))
+const guitarLevel = 0.34
 type Channel = {
   gain: GainNode
   filter: BiquadFilterNode
@@ -41,6 +42,7 @@ export class Soundscape {
   private nextStep = 0
   private previous = NaN
   private nextMix = 0
+  private nextBurst = 0
   muted = false
   unlock() {
     if (!window.AudioContext) return
@@ -48,7 +50,20 @@ export class Soundscape {
       const c = (this.context = new AudioContext())
       this.master = c.createGain()
       this.master.gain.value = this.muted || document.hidden ? 0 : 2.1
-      this.master.connect(c.destination)
+      // Bangs may add up past full scale. Round them off instead of clipping.
+      // Everything below the knee passes through untouched.
+      const range = 4,
+        knee = 0.72
+      const input = c.createGain(),
+        limit = c.createWaveShaper()
+      input.gain.value = 1 / range
+      limit.curve = Float32Array.from({ length: 8193 }, (_, i) => {
+        const x = (i / 4096 - 1) * range,
+          a = Math.abs(x)
+        const over = (1 - knee) * Math.tanh((a - knee) / (1 - knee))
+        return a <= knee ? x : Math.sign(x) * (knee + over) * 0.98
+      })
+      this.master.connect(input).connect(limit).connect(c.destination)
       const closeSounds = c.createGain()
       closeSounds.gain.value = 0.57
       closeSounds.connect(this.master)
@@ -151,7 +166,7 @@ export class Soundscape {
     this.skipArrival()
     this.engine = undefined
     this.previous = NaN
-    this.nextSnap = this.nextStep = this.nextMix = 0
+    this.nextSnap = this.nextStep = this.nextMix = this.nextBurst = 0
     this.bark?.simmer(false)
     if (!this.context) return
     const now = this.context.currentTime
@@ -185,7 +200,7 @@ export class Soundscape {
     if (this.guitar) return this.guitar
     const c = this.context!
     const bus = (this.guitar = c.createGain())
-    bus.gain.value = 0.34
+    bus.gain.value = guitarLevel
     const air = c.createConvolver(),
       wet = c.createGain()
     const tail = c.createBuffer(2, Math.floor(c.sampleRate * 0.55), c.sampleRate)
@@ -349,6 +364,36 @@ export class Soundscape {
     src.start(t, Math.random() * 2.5)
     src.stop(t + attack + decay + 0.01)
   }
+  // A shell opening beyond the lake. Distance takes the sharp edge off, so it
+  // is a dull, wide boom that rolls away, then comes back off the slopes.
+  private distant(level: number, position: number) {
+    if (level < 0.01) return
+    const c = this.context!,
+      t = c.currentTime
+    this.pulse('lowpass', 210, 3.1 * level, position, 0.04, 2.5)
+    this.pulse('lowpass', 430, 0.9 * level, position, 0.022, 0.5)
+    this.pulse('lowpass', 150, 1.7 * level, -position * 0.6, 0.22, 3, 0.55)
+    const o = c.createOscillator(),
+      gain = c.createGain(),
+      stereo = c.createStereoPanner()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(82, t)
+    o.frequency.exponentialRampToValueAtTime(38, t + 0.5)
+    gain.gain.setValueAtTime(0, t)
+    gain.gain.linearRampToValueAtTime(0.34 * level, t + 0.035)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.3)
+    stereo.pan.value = pan(position) * 0.4
+    o.connect(gain).connect(stereo).connect(this.master!)
+    o.onended = () => stereo.disconnect()
+    o.start(t)
+    o.stop(t + 1.32)
+    // The guitar gives way a little, then comes back.
+    if (!this.guitar) return
+    const g = this.guitar.gain
+    g.cancelScheduledValues(t)
+    g.setTargetAtTime(guitarLevel * (1 - 0.3 * Math.min(1, level)), t, 0.03)
+    g.setTargetAtTime(guitarLevel, t + 0.3, 0.25)
+  }
   // Short shaped bursts for the firecrackers, on the shared noise buffer.
   crackers(bangs: Bang[], listener: number) {
     if (!this.context || this.muted || document.hidden) return
@@ -374,28 +419,10 @@ export class Soundscape {
           0.012,
           0.06,
         )
-      else if (sound === 'whoosh') {
-        this.pulse('bandpass', 2700, 0.22 * level, at, 0.12, 0.95)
-        this.pulse('highpass', 4200, 0.06 * level, at, 0.05, 0.6)
-      } else if (sound === 'crack') {
-        this.pulse('highpass', 1500, 0.4 * level, at, 0.001, 0.05)
-        this.pulse('lowpass', 620, 0.42 * level, at, 0.001, 0.09)
-      } else if (sound === 'pop')
-        this.pulse('lowpass', 420, 0.55 * level, at, 0.002, 0.16)
-      else {
-        this.pulse('lowpass', 210, 1.15 * level, at, 0.008, 1.2)
-        this.pulse('bandpass', 520, 0.24 * level, at, 0.004, 0.4)
-        for (let i = 0; i < 4; i++)
-          this.pulse(
-            'highpass',
-            3000,
-            0.045 * level,
-            at,
-            0.002,
-            0.05,
-            0.45 + i * 0.13 + Math.random() * 0.1,
-          )
-      }
+      else if (sound === 'crack') {
+        this.pulse('highpass', 1500, 0.5 * level, at, 0.001, 0.06)
+        this.pulse('lowpass', 620, 1.3 * level, at, 0.001, 0.12)
+      } else this.distant(level, at)
     }
   }
   update(w: Walk, state: CampState, clock: Evening, gust: number) {
@@ -449,16 +476,18 @@ export class Soundscape {
     const seconds = clock.sky.seconds
     if (seconds > this.previous && seconds - this.previous < 0.32) {
       for (const s of shells) {
+        if (s.at > seconds) break
         const arrival = s.at + s.delay
         if (arrival <= this.previous || arrival > seconds) continue
+        // Crowded shells melt into one roll instead of piling up.
+        if (s.fan || now < this.nextBurst) continue
+        this.nextBurst = now + 0.2
         const dir = (s.x - p.x) / 580
         const level =
-          (s.radius / 55) *
+          Math.min(1.2, s.radius / 90) *
           (1 - 0.55 * Math.min(1, Math.abs(dir))) *
           (p.y > 600 ? 0.5 : 1)
-        this.pulse('lowpass', 192, 1.45 * level, dir, 0.015, 1.7)
-        this.pulse('bandpass', 391, 0.26 * level, dir, 0.007, 0.64)
-        this.pulse('lowpass', 139, 0.52 * level, -dir * 0.5, 0.075, 2.4, 0.24)
+        this.distant(0.8 * level, dir)
       }
     }
     this.previous = seconds
