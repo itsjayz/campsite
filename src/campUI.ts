@@ -1,4 +1,6 @@
 import { chords } from './guitar'
+import { touch } from './device'
+import { plain } from './touch'
 import type { Evening } from './clock'
 import type { CampActions } from './actions'
 import { recipes, fuels, type CampState } from './camp'
@@ -6,6 +8,15 @@ import { fuel } from './assets/forage'
 import type { Walk } from './walk'
 import { box } from './crackers'
 import { piece } from './assets/crackers'
+
+// Touch players never read key names.
+const said = new Map<string, string>()
+function words(text: string) {
+  if (!touch) return text
+  let out = said.get(text)
+  if (out === undefined) said.set(text, (out = plain(text)))
+  return out
+}
 
 export function campUI(
   state: CampState,
@@ -35,6 +46,19 @@ export function campUI(
  <section hidden class="fire-kit kitchen"><div class="ingredients"></div><p>Collect berries or mushrooms on the trail · Esc to close</p></section>
  <section class="fire-kit cracker-box" hidden><div class="ingredients"></div><p>4 · Place rocket, then E to light   ·   G repeats   ·   Esc to close</p></section>`
   document.querySelector('#camp')!.appendChild(root)
+  if (touch) {
+    for (const p of root.querySelectorAll('.fire-kit p, .kitchen p'))
+      p.textContent = plain(p.textContent!)
+    for (const kit of root.querySelectorAll('.pack-list, .fire-kit')) {
+      const shut = document.createElement('button')
+      shut.type = 'button'
+      shut.className = 'shut'
+      shut.textContent = '×'
+      shut.setAttribute('aria-label', 'Close')
+      shut.onclick = close
+      kit.appendChild(shut)
+    }
+  }
   const guide = root.querySelector<HTMLElement>('.guitar-guide')!
   const call = guide.querySelector('.call')!
   const tips = guide.querySelector('small')!
@@ -42,10 +66,15 @@ export function campUI(
     const button = document.createElement('button')
     button.type = 'button'
     button.innerHTML = '<kbd>' + key + '</kbd>' + name
-    button.onclick = () => {
+    button.onclick = (e) => {
       button.blur()
-      strum('Key' + key)
+      if (!touch || e.detail === 0) strum('Key' + key)
     }
+    if (touch)
+      button.onpointerdown = (e) => {
+        e.preventDefault()
+        strum('Key' + key)
+      }
     guide.querySelector('.frets')!.appendChild(button)
     return button
   })
@@ -60,7 +89,7 @@ export function campUI(
   const note = root.querySelector<HTMLElement>('.time-note')!
   const mode = pack.querySelector<HTMLElement>('.mode')!
   let hideAt = 6
-  note.textContent = clock.label + '   /   M · Mute'
+  note.textContent = words(clock.label + '   /   M · Mute')
   function sound(muted: boolean) {
     note.textContent = muted ? 'Sound off' : 'Sound on'
     hideAt = state.time + 1.4
@@ -140,7 +169,7 @@ export function campUI(
   function hold(on: boolean) {
     root.hidden = on
     if (!on) {
-      note.textContent = clock.label + '   /   M · Mute'
+      note.textContent = words(clock.label + '   /   M · Mute')
       hideAt = state.time + 6
     }
   }
@@ -152,13 +181,14 @@ export function campUI(
     if (guide.hidden === playing) guide.hidden = !playing
     if (playing) {
       const { next, last, rounds } = state.guide
-      const text =
+      const text = words(
         (rounds > 0 && next === 0 ? 'Round complete  ·  ' : 'Guitar  ·  ') +
-        'Play ' +
-        chords[next].key +
-        ' for ' +
-        chords[next].name
-      const instructions = state.hint(walk)
+          'Play ' +
+          chords[next].key +
+          ' for ' +
+          chords[next].name,
+      )
+      const instructions = words(state.hint(walk))
       if (tips.textContent !== instructions) tips.textContent = instructions
       if (call.textContent !== text) call.textContent = text
       keys.forEach((key, i) => {
@@ -171,12 +201,13 @@ export function campUI(
     }
     note.hidden = playing || state.time > hideAt || !!state.panel
     prompt.classList.toggle('seated', walk.seated)
-    const hint =
+    const hint = words(
       playing || actions.busy
         ? ''
         : !state.panel && nearRocket()
           ? 'E  ·  Light rocket'
-          : state.hint(walk)
+          : state.hint(walk),
+    )
     if (kitchen.hidden === (state.panel === 'cook'))
       kitchen.hidden = state.panel !== 'cook'
     if (!kitchen.hidden)
@@ -206,13 +237,14 @@ export function campUI(
       if (items.textContent !== counts) items.textContent = counts
     }
     if (!fire.hidden) {
-      const text =
+      const text = words(
         state.notice ||
-        [
-          'Choose what to light first',
-          'A small flame catches…',
-          'The twigs are burning',
-        ][state.fire] + '   ·   Esc to leave'
+          [
+            'Choose what to light first',
+            'A small flame catches…',
+            'The twigs are burning',
+          ][state.fire] + '   ·   Esc to leave',
+      )
       if (feedback.textContent !== text) feedback.textContent = text
       buttons.forEach((b, i) => b.classList.toggle('used', i < state.fire))
     }

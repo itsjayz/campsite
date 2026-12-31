@@ -64,7 +64,7 @@ export function horizon(world: WorldRenderer, time: Evening) {
   const atlas = document.createElement('canvas')
   atlas.width = top.width
   atlas.height = top.height
-  const field = atlas.getContext('2d')!
+  const field = atlas.getContext('2d', { willReadFrequently: true })!
   field.translate(-top.x, -top.y)
   const backdrop = world.layer(
     'sky',
@@ -135,14 +135,15 @@ export function horizon(world: WorldRenderer, time: Evening) {
     y: r(176),
     speed: 0.4 + r(1.5),
   }))
-  const celebration = world.layer(
+  world.viewLayer(
     'celebration',
     -7,
     (c, t) => {
       const { seconds, night } = time.sky
-      sunset.setAlpha((1 - night) * 0.94)
-      dawn?.setVisible(time.morning)
+      const left = -c.getTransform().e,
+        right = left + c.canvas.width
       c.save()
+      c.translate(top.x, top.y)
       const { dot } = brush(c)
       const spin = (t * 0.58) % top.width
       // Cross-fade neighbouring pixel columns for smooth subpixel drift.
@@ -163,13 +164,17 @@ export function horizon(world: WorldRenderer, time: Evening) {
       brush(c).oval(498 - top.x, -207 - top.y, 17, 17, '000000')
       c.globalCompositeOperation = 'source-over'
       c.translate(-top.x, -top.y)
-      fireworks(c, seconds)
+      fireworks(c, seconds, left, right)
       c.restore()
     },
-    true,
+    () => {
+      const { night } = time.sky
+      sunset.setAlpha((1 - night) * 0.94)
+      dawn?.setVisible(time.morning)
+      return true
+    },
     top,
   )
-  world.recede(celebration)
   return seed
 }
 

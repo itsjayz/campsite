@@ -1,10 +1,11 @@
 import { brush, random } from '../pixels'
+import type { Ink } from '../raster'
 import { groundScale } from '../world'
 
 // One construction for every pine. The trunk is a true vertical through the
 // foot. Roots and boughs both radiate on the ground plane, foreshortened by
 // the same factor, so each tree is seen from the one fixed camera.
-type C = CanvasRenderingContext2D
+type C = Ink
 const { sin, cos, max, min, floor } = Math
 const squash = groundScale * 0.78
 export const crownWidth = (h: number) => 0.235 * h + 12

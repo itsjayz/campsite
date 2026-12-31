@@ -1,4 +1,5 @@
 import { brush, random } from '../pixels'
+import type { Ink } from '../raster'
 import { motorcycle } from './trailside'
 import { ramp, type Arrival } from '../arrival'
 
@@ -6,7 +7,7 @@ const { sin, cos, round } = Math
 
 // A rutted dirt road, level with the pull-off, carried past the cliff edge on
 // a low embankment. Painted in plan coordinates.
-export function gravelRoad(c: CanvasRenderingContext2D) {
+export function gravelRoad(c: Ink) {
   const { dot, line, oval } = brush(c),
     r = random(1717)
   const earth = ['4b4040', '5c4d48', '6d5a4e', '7e6856', '90765d', 'a58a68']

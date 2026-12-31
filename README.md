@@ -1,6 +1,6 @@
 # New Year's Camp
 
-A desktop pixel-art camping game made with Phaser and TypeScript. Ride in with your dog, follow the wind up the hill and choose a place to camp above the lake.
+A pixel-art camping game for desktop and phones, made with Phaser and TypeScript. Ride in with your dog, follow the wind up the hill and choose a place to camp above the lake.
 
 ## Run locally
 
@@ -25,6 +25,8 @@ Use Node.js 24 or later. Run `npm ci` and `npm run dev`. Use `npm test` for the 
 | G | Repeat the last firecracker choice |
 | Esc | Skip arrival, close a menu or stand |
 | M or F | Mute or toggle fullscreen |
+
+On a phone, the game always plays in landscape, even with rotation locked. Use the joystick on the left to walk and the large button on the right for the nearest action. Torch, fetch, firecrackers, cooking and instruments have their own buttons. Add `?touch=1` to try the phone layout on a desktop.
 
 Gather fallen wood on the climb. When the tent and furniture are ready, light the fire with tinder, twigs and a log. Pick berries or mushrooms along the trails to cook.
 

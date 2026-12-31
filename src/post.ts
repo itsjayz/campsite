@@ -58,7 +58,7 @@ vec3 lit(vec2 s){
   return c*max(lift, min(amb,cap)) + l*l*.03*night;
 }`
 const OUT = `
-in vec2 uv; out vec4 o; uniform sampler2D b0,b1,actor; uniform vec4 actorBounds; ${LIT}
+in vec2 uv; out vec4 o; uniform sampler2D b0,b1,actor; uniform vec4 actorBounds; uniform float upright; ${LIT}
 void main(){
   vec2 s = vec2(uv.x, 1.-uv.y);
   // Texel-snapped linear filtering keeps pixels crisp at any window size.
@@ -75,7 +75,7 @@ void main(){
   // Use the visible scene colour, so branches still occlude the camper.
   vec2 at = (s*view.zw + view.xy - actorBounds.xy)/actorBounds.zw;
   if(all(greaterThanEqual(at,vec2(0.))) && all(lessThan(at,vec2(1.)))){
-    float mask = texture(actor, vec2(at.x,1.-at.y)).a;
+    float mask = texture(actor, vec2(at.x,mix(1.-at.y,at.y,upright))).a;
     vec3 painted = texture(scene,vec2(px.x/size.x,1.-px.y/size.y)).rgb;
     float lamp = texture(lamps,t).r;
     float warmth = smoothstep(.11,.58,lamp);
@@ -102,15 +102,22 @@ void main(){ vec3 c=texture(src,uv).rgb*.227;
  c+=(texture(src,uv+dir*1.385).rgb+texture(src,uv-dir*1.385).rgb)*.316;
  c+=(texture(src,uv+dir*3.231).rgb+texture(src,uv-dir*3.231).rgb)*.0703; o=vec4(c,1.); }`
 
-export function post(source: HTMLCanvasElement) {
-  const canvas = document.createElement('canvas')
-  canvas.className = 'stage'
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false })
+// Given the game's own context, the scene is drawn into a texture here and
+// graded onto the same canvas. Nothing is copied between canvases. Without
+// one, a second canvas sits over the game and takes a copy of every frame.
+export function post(
+  source: HTMLCanvasElement,
+  shared?: WebGL2RenderingContext,
+) {
+  const canvas = shared ? source : document.createElement('canvas')
+  if (!shared) canvas.className = 'stage'
+  const gl =
+    shared ?? canvas.getContext('webgl2', { alpha: false, antialias: false })
   if (!gl) return
   const out = program(gl, QUAD, OUT),
     bright = program(gl, QUAD, BRIGHT),
     blur = program(gl, QUAD, BLUR)
-  gl.bindVertexArray(gl.createVertexArray())
+  const vao = gl.createVertexArray()
   const texture = () => {
     const t = gl.createTexture()!
     gl.bindTexture(gl.TEXTURE_2D, t)
@@ -123,6 +130,12 @@ export function post(source: HTMLCanvasElement) {
       gl.texParameteri(gl.TEXTURE_2D, k, v)
     return t
   }
+  // The camper's pose is drawn without smoothing but masked with it.
+  const soft = gl.createSampler()!
+  gl.samplerParameteri(soft, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.samplerParameteri(soft, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  gl.samplerParameteri(soft, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.samplerParameteri(soft, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   const target = (w: number, h: number) => {
     const t = texture()
     gl.texImage2D(
@@ -147,16 +160,36 @@ export function post(source: HTMLCanvasElement) {
     )
     return { t, f, w, h }
   }
-  const scene = texture(),
-    lamps = texture(),
+  const lamps = texture(),
     actor = texture()
-  const near = [target(320, 180), target(320, 180)]
-  const wide = [target(80, 45), target(80, 45)]
+  let scene = texture()
+  type Target = ReturnType<typeof target>
+  let frame: Target | undefined, near!: Target[], wide!: Target[]
   const map = document.createElement('canvas')
-  map.width = 320
-  map.height = 180
-  const m = map.getContext('2d')!
-  source.after(canvas)
+  // Small and uploaded every frame, so keep it out of GPU memory.
+  const m = map.getContext('2d', { willReadFrequently: true })!
+  // Light map and glow stay a quarter of the picture, whatever its width.
+  let mw = 0,
+    detail = 1920 * 1080
+  const mh = 180
+  function resize(w: number, h: number) {
+    for (const t of [frame, ...(near ?? []), ...(wide ?? [])])
+      if (t) {
+        gl!.deleteTexture(t.t)
+        gl!.deleteFramebuffer(t.f)
+      }
+    mw = Math.round((mh * w) / h / 4) * 4
+    near = [target(mw, mh), target(mw, mh)]
+    wide = [target(mw / 4, mh / 4), target(mw / 4, mh / 4)]
+    map.width = mw
+    map.height = mh
+    if (!shared) return
+    frame = target(w, h)
+    scene = frame.t
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, null)
+  }
+  resize(source.width, source.height)
+  if (!shared) source.after(canvas)
   const bind = (unit: number, t: WebGLTexture) => {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, t)
@@ -168,6 +201,19 @@ export function post(source: HTMLCanvasElement) {
       offsetWidth: w,
       offsetHeight: h,
     } = source
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    if (shared) {
+      // Phaser owns the element's place on the page. Only add pixels, up to
+      // a full HD picture of any shape.
+      const most = Math.sqrt((detail * w) / Math.max(1, h))
+      const wide = Math.max(320, Math.round(Math.min(most, w * dpr)))
+      const tall = Math.max(180, Math.round((wide * h) / Math.max(1, w)))
+      if (canvas.width !== wide || canvas.height !== tall) {
+        canvas.width = wide
+        canvas.height = tall
+      }
+      return
+    }
     const s = canvas.style
     const next = `${x},${y},${w},${h}`
     if (canvas.dataset.fit === next) return
@@ -176,23 +222,23 @@ export function post(source: HTMLCanvasElement) {
     s.top = y + 'px'
     s.width = w + 'px'
     s.height = h + 'px'
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
     canvas.width = Math.max(320, Math.min(1920, Math.round(w * dpr)))
     canvas.height = Math.round((canvas.width * 9) / 16)
   }
   function paint(list: Lamp[], g: Grade) {
-    m.setTransform(1, 0, 0, 1, 0, 0)
+    // Painted upside down, the way WebGL reads it, so the upload is a copy.
+    m.setTransform(1, 0, 0, -1, 0, mh)
     m.globalCompositeOperation = 'source-over'
     m.globalAlpha = 1
     m.fillStyle = '#000'
-    m.fillRect(0, 0, 320, 180)
+    m.fillRect(0, 0, mw, mh)
     m.globalCompositeOperation = 'lighter'
-    const k = 320 / g.view.width
+    const k = mw / g.view.width
     for (const l of list) {
       const x = (l.x - g.view.x) * k,
         y = (l.y - g.view.y) * k,
         r = l.r * k
-      if (l.a <= 0 || x < -r || y < -r || x > 320 + r || y > 180 + r) continue
+      if (l.a <= 0 || x < -r || y < -r || x > mw + r || y > mh + r) continue
       m.save()
       m.translate(x, y)
       m.scale(1, 0.68)
@@ -242,28 +288,42 @@ export function post(source: HTMLCanvasElement) {
       gl!.drawArrays(gl!.TRIANGLES, 0, 3)
     }
   }
-  let lastBody: HTMLCanvasElement | undefined
-  let lastFrame = -1
   return {
     canvas,
+    resize,
+    // Output pixels only. The game always draws its art at full size.
+    set detail(pixels: number) {
+      detail = pixels
+    },
+    // Point the game's drawing at the scene texture.
+    begin() {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame!.f)
+    },
     render(list: Lamp[], g: Grade) {
       fit()
       paint(list, g)
+      gl.bindVertexArray(vao)
+      gl.disable(gl.BLEND)
+      gl.disable(gl.SCISSOR_TEST)
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
       bind(0, scene)
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        source,
-      )
+      if (!shared)
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          source,
+        )
       bind(1, lamps)
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, map)
       uniforms(bright, g)
       gl.bindFramebuffer(gl.FRAMEBUFFER, near[0].f)
-      gl.viewport(0, 0, 320, 180)
+      gl.viewport(0, 0, mw, mh)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       soften(near, 1)
       // The wide glow starts from the softened pass.
@@ -272,12 +332,12 @@ export function post(source: HTMLCanvasElement) {
       gl.blitFramebuffer(
         0,
         0,
-        320,
-        180,
+        mw,
+        mh,
         0,
         0,
-        80,
-        45,
+        mw / 4,
+        mh / 4,
         gl.COLOR_BUFFER_BIT,
         gl.LINEAR,
       )
@@ -286,10 +346,17 @@ export function post(source: HTMLCanvasElement) {
       gl.viewport(0, 0, canvas.width, canvas.height)
       // Only the small current pose is needed for the coverage mask.
       const rider = g.camper
-      const body = rider.texture.getSourceImage() as HTMLCanvasElement
-      bind(4, actor)
-      const frame = Math.floor(g.time * 15)
-      if (lastFrame !== frame || body !== lastBody) {
+      if (shared) {
+        const pose = rider.texture.source[0].glTexture as unknown as {
+          webGLTexture: WebGLTexture
+        }
+        bind(4, pose.webGLTexture)
+        gl.bindSampler(4, soft)
+      } else {
+        const body = rider.texture.getSourceImage() as HTMLCanvasElement
+        bind(4, actor)
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
         gl.texImage2D(
           gl.TEXTURE_2D,
           0,
@@ -298,11 +365,10 @@ export function post(source: HTMLCanvasElement) {
           gl.UNSIGNED_BYTE,
           body,
         )
-        lastBody = body
-        lastFrame = frame
       }
       uniforms(out, g)
       gl.uniform1i(out.u('actor'), 4)
+      gl.uniform1f(out.u('upright'), shared ? 1 : 0)
       gl.uniform4f(
         out.u('actorBounds'),
         rider.visible ? rider.x - rider.displayOriginX : -5000,
@@ -315,6 +381,8 @@ export function post(source: HTMLCanvasElement) {
       bind(2, near[0].t)
       bind(3, wide[0].t)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.bindSampler(4, null)
+      gl.bindVertexArray(null)
     },
   }
 }

@@ -1,3 +1,5 @@
+import { touch } from './device'
+
 // One gesture enters camp and unlocks sound. No loading screen follows.
 export function title(enter: () => void) {
   const root = document.createElement('div')
@@ -6,7 +8,8 @@ export function title(enter: () => void) {
 <h1>New Year’s Camp</h1>
 <p>A quiet evening above a mountain lake, with your dog.</p>
 <button type="button">Enter camp</button>
-<footer>Headphones on · Keyboard · Midnight IST</footer></div>`
+<footer>Headphones on · ${touch ? '' : 'Keyboard · '}Midnight IST</footer></div>`
+  document.querySelector('.loading')?.remove()
   document.querySelector('#camp')!.appendChild(root)
   const button = root.querySelector('button')!
   button.onclick = () => enter()

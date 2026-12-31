@@ -1,16 +1,21 @@
-﻿export function random(seed: number) {
+﻿import { Raster, type Ink } from './raster.ts'
+
+export function random(seed: number) {
   return (n = 1) =>
     ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296) * n
 }
-export function brush(c: CanvasRenderingContext2D) {
+export function brush(c: Ink) {
   const { round, abs, max, sqrt } = Math
+  const raster = c instanceof Raster ? c : undefined
   let last = ''
   function dot(x: number, y: number, color: string, w = 1, h = 1) {
     if (color !== last) {
-      c.fillStyle = '#' + color
+      if (raster) raster.color(color)
+      else (c as CanvasRenderingContext2D).fillStyle = '#' + color
       last = color
     }
-    c.fillRect(round(x), round(y), round(w), round(h))
+    if (raster && w === 1 && h === 1) raster.plot(round(x), round(y))
+    else c.fillRect(round(x), round(y), round(w), round(h))
   }
   function oval(x: number, y: number, w: number, h: number, color: string) {
     for (let i = -Math.floor(h); i <= h; i++) {

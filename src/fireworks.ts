@@ -191,13 +191,21 @@ export function skyFlash(seconds: number): [number, number, number] {
   }
   return sum.map((v) => min(0.75, v)) as [number, number, number]
 }
-export function fireworks(c: CanvasRenderingContext2D, seconds: number) {
+export function fireworks(
+  c: CanvasRenderingContext2D,
+  seconds: number,
+  left = -Infinity,
+  right = Infinity,
+) {
   if (seconds < 0 || seconds >= duration) return
   c.save()
   c.globalCompositeOperation = 'lighter'
   for (const s of shells) {
     const age = seconds - s.at
     if (age < -1.35) break
+    // The glow reaches 1.83 radii. Sparks and rising trails stay inside it.
+    const reach = s.radius * 2 + 40
+    if (s.x + reach < left || s.x - reach > right) continue
     if (age >= -1.35 && age < 2.95) shell(c, s, age)
   }
   c.restore()

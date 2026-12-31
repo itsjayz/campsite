@@ -7,12 +7,16 @@ export type SpriteArt = {
   // Source bounds and pivot are in the original painter's pixel grid.
   bounds: [number, number, number, number]
   pivot: Point
+  // Props with the same key share one still texture, painted on first use.
+  texture?: string
 } & ({ paint: Draw; animate?: Draw } | { paint?: never; animate: Draw })
 
 export class WorldRenderer {
   private scene: Phaser.Scene
-  private animations: DrawFrame[] = []
-  private frame = -1
+  private animations: Animation[] = []
+  private props: Phaser.GameObjects.Image[] = []
+  private layers: (() => void)[] = []
+  private phases = 0
   private center: Point = viewCenter
   private distant: { image: Phaser.GameObjects.Image; x: number; y: number }[] =
     []
@@ -41,6 +45,19 @@ export class WorldRenderer {
     this.distant.push({ image, x: image.x, y: image.y })
     return image
   }
+  // Whether any part of an image can be on screen, with room to move before
+  // its next redraw.
+  visible(image: Phaser.GameObjects.Image, margin = 40) {
+    const v = this.view
+    const x = image.x - image.displayOriginX,
+      y = image.y - image.displayOriginY
+    return (
+      x < v.x + v.width + margin &&
+      y < v.y + v.height + margin &&
+      x + image.width > v.x - margin &&
+      y + image.height > v.y - margin
+    )
+  }
   // The visible part of the world, clamped as the camera clamps it.
   get view() {
     const camera = this.scene.cameras.main
@@ -57,13 +74,21 @@ export class WorldRenderer {
     }
   }
 
-  private texture(id: string, w: number, h: number) {
+  canvas(id: string, w: number, h: number) {
     const textures = this.scene.textures
     const key = 'camp/' + id
     if (textures.exists(key))
       return textures.get(key) as Phaser.Textures.CanvasTexture
     const tex = textures.createCanvas(key, w, h)
     if (!tex) throw new Error('Cannot allocate ' + key)
+    // Phaser keeps a second copy of the pixels for reading back. Nothing here
+    // reads them, and the panoramas alone would hold 70 MB.
+    Object.assign(tex, {
+      imageData: null,
+      data: null,
+      pixels: null,
+      buffer: null,
+    })
     return tex
   }
 
@@ -75,7 +100,7 @@ export class WorldRenderer {
     bounds = meadowBounds,
   ) {
     const { width, height } = bounds
-    const tex = this.texture(id, width, height)
+    const tex = this.canvas(id, width, height)
     const refresh = (t: number) => {
       tex.context.save()
       tex.context.clearRect(0, 0, width, height)
@@ -93,30 +118,59 @@ export class WorldRenderer {
     return image
   }
 
-  private track(image: Phaser.GameObjects.Image, draw: DrawFrame) {
-    this.animations.push(draw)
+  // Each drawing keeps its 15 fps rhythm, but they take turns so that no
+  // single frame has to redraw everything.
+  private track(
+    image: Phaser.GameObjects.Image,
+    draw: DrawFrame,
+    ready = () => image.visible && this.visible(image),
+  ) {
+    const entry = { draw, ready, tick: -1, phase: (this.phases++ % 4) / 4 }
+    this.animations.push(entry)
     image.once('destroy', () => {
-      const index = this.animations.indexOf(draw)
+      const index = this.animations.indexOf(entry)
       if (index >= 0) this.animations.splice(index, 1)
     })
   }
 
   // Move the overlay canvas only when its pixels are redrawn. Leave a margin
-  // for camera motion in between animation frames.
-  viewLayer(id: string, depth: number, paint: Draw) {
+  // for camera motion in between animation frames. A layer with rows covers
+  // that band of the distant scenery and recedes with it. Nothing is cleared
+  // or uploaded while active() says there is nothing to show.
+  viewLayer(
+    id: string,
+    depth: number,
+    paint: Draw,
+    active: () => boolean = () => true,
+    rows?: { y: number; height: number },
+  ) {
     const camera = this.scene.cameras.main
-    const w = Math.ceil(camera.width / camera.zoom) + 96
-    const h = Math.ceil(camera.height / camera.zoom) + 96
-    const tex = this.texture(id, w, h)
+    const span = () => ({
+      w: Math.ceil(camera.width / camera.zoom) + 96,
+      h: rows ? rows.height : Math.ceil(camera.height / camera.zoom) + 96,
+    })
+    let { w, h } = span()
+    const tex = this.canvas(id, w, h)
     const image = this.scene.add
       .image(0, 0, tex.key)
       .setOrigin(0)
       .setDepth(depth)
-    this.animations.push((t) => {
+    const far = { image, x: 0, y: rows?.y ?? 0 }
+    if (rows) this.distant.push(far)
+    this.layers.push(() => {
+      ;({ w, h } = span())
+      tex.setSize(w, h)
+      image.setTexture(tex.key).setOrigin(0)
+    })
+    const draw = (t: number) => {
       const v = this.view
-      const x = Math.round(v.x + v.width / 2 - w / 2)
-      const y = Math.round(v.y + v.height / 2 - h / 2)
-      image.setPosition(x, y)
+      let x = Math.round(v.x + v.width / 2 - w / 2),
+        y = Math.round(v.y + v.height / 2 - h / 2)
+      if (rows) {
+        x = far.x = x - this.far.x
+        y = far.y
+        image.setPosition(x + this.far.x, y + this.far.y)
+      } else image.setPosition(x, y)
       const ctx = tex.context
       ctx.clearRect(0, 0, w, h)
       ctx.save()
@@ -124,15 +178,28 @@ export class WorldRenderer {
       paint(ctx, t)
       ctx.restore()
       tex.refresh()
+    }
+    this.track(image, draw, () => {
+      const on = active()
+      if (image.visible !== on) image.setVisible(on)
+      return on
     })
+    return image
+  }
+  // Call after the camera changes size.
+  resize() {
+    for (const fit of this.layers) fit()
+    this.invalidate()
   }
 
   place(art: SpriteArt, feet: Point) {
     const [left, top, w, h] = art.bounds
-    const live = this.texture(art.id, w, h)
+    const name = art.texture ?? art.id
+    const painted = !!art.texture && this.scene.textures.exists('camp/' + name)
+    const live = this.canvas(name, w, h)
     const base =
-      art.paint && art.animate ? this.texture(art.id + '/base', w, h) : live
-    if (art.paint) {
+      art.paint && art.animate ? this.canvas(art.id + '/base', w, h) : live
+    if (art.paint && !painted) {
       const c = base.context
       c.clearRect(0, 0, w, h)
       c.save()
@@ -148,6 +215,10 @@ export class WorldRenderer {
       image.setPosition(Math.round(x), Math.round(y)).setDepth(y)
     }
     moveTo(feet)
+    this.props.push(image)
+    image.once('destroy', () => {
+      this.props.splice(this.props.indexOf(image), 1)
+    })
     const animate = art.animate
     if (animate) {
       this.track(image, (t) => {
@@ -165,14 +236,30 @@ export class WorldRenderer {
   }
 
   invalidate() {
-    this.frame = -1
+    for (const a of this.animations) a.tick = -1
   }
   render(time: number) {
-    const frame = Math.floor(time * 15)
-    if (frame !== this.frame) {
-      this.frame = frame
-      for (const draw of this.animations) draw(time)
+    // Leave props outside the frame out of the draw list entirely.
+    const { id } = this.scene.cameras.main
+    for (const image of this.props)
+      image.cameraFilter = this.visible(image, 4) ? 0 : id
+    for (const a of this.animations) {
+      const tick = Math.floor(time * 15 + a.phase)
+      if (tick === a.tick) continue
+      // Anything skipped stays due, so it is current when it comes into view.
+      if (!a.ready()) {
+        a.tick = -1
+        continue
+      }
+      a.tick = tick
+      a.draw(time)
     }
   }
 }
 type DrawFrame = (time: number) => void
+type Animation = {
+  draw: DrawFrame
+  ready: () => boolean
+  tick: number
+  phase: number
+}

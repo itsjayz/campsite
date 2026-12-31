@@ -1,4 +1,5 @@
 import { brush, random } from './pixels'
+import { Raster, type Ink } from './raster'
 
 const { sin, cos, abs, floor, exp } = Math
 const moon = 498
@@ -12,12 +13,23 @@ function warp(x: number, y: number) {
   )
 }
 function haze(
-  c: CanvasRenderingContext2D,
+  c: Ink,
   left: number,
   width: number,
   depth: number,
 ) {
   // Approximate single scattering, with denser air near the valley floor.
+  if (c instanceof Raster) {
+    const stops = [0, 0.4, 0.7, 1]
+    const alpha = stops.map((f) => 1 - exp(-depth * (0.12 + f * f * 0.86)))
+    c.veil(left, -225, width, 200, [157, 183, 211], (y) => {
+      const f = Math.min(1, (y + 225) / 155)
+      const i = f < 0.4 ? 0 : f < 0.7 ? 1 : 2
+      const u = (f - stops[i]) / (stops[i + 1] - stops[i])
+      return alpha[i] + (alpha[i + 1] - alpha[i]) * u
+    })
+    return
+  }
   c.save()
   c.globalCompositeOperation = 'source-atop'
   const g = c.createLinearGradient(0, -225, 0, -70)
@@ -31,10 +43,10 @@ function haze(
 }
 // One continuous painted backdrop, anchored to the northern rim at y=0.
 export function sky(
-  c: CanvasRenderingContext2D,
+  c: Ink,
   left: number,
   width: number,
-  stars = c,
+  stars: Ink = c,
 ) {
   const { dot, oval } = brush(c),
     r = random(7283)
@@ -111,7 +123,7 @@ export function sky(
 }
 
 export function wilderness(
-  c: CanvasRenderingContext2D,
+  c: Ink,
   left: number,
   width: number,
   r = sky(c, left, width),

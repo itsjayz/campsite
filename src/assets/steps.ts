@@ -1,6 +1,7 @@
 ﻿import { rises, lip, halfWidth } from '../elevation'
 import { east, west } from '../trail'
 import { brush, random } from '../pixels'
+import type { Ink } from '../raster'
 
 type Path = number[][]
 // Catmull-Rom centreline shared with the dirt path painter.
@@ -21,7 +22,7 @@ export function pathPoint(path: Path, i: number, t: number) {
   return { x: coord(0), y: coord(1) }
 }
 
-export function steps(c: CanvasRenderingContext2D) {
+export function steps(c: Ink) {
   const { line, dot, oval, poly } = brush(c),
     r = random(921)
   let z = 0

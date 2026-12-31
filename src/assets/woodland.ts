@@ -2,27 +2,8 @@ import type { WorldRenderer } from '../renderer'
 import type { Point } from '../world'
 import { projected } from '../elevation'
 import { pines } from '../trail'
+import { Raster } from '../raster'
 import { crown, crownWidth, girth, trunk } from './pine'
-
-// Paint a few individuals per height and share them, so a tall stand costs
-// no more to load than the old one.
-const painted = new Map<string, HTMLCanvasElement>()
-function shared(
-  key: string,
-  w: number,
-  h: number,
-  paint: (c: CanvasRenderingContext2D) => void,
-) {
-  let canvas = painted.get(key)
-  if (!canvas) {
-    canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = h
-    paint(canvas.getContext('2d')!)
-    painted.set(key, canvas)
-  }
-  return canvas
-}
 
 // Pines rooted on the slope below the parking terrace, as projected roots.
 // Only their tops rise into the frame, closing it off in the foreground.
@@ -34,9 +15,12 @@ const fringe = Array.from({ length: 24 }, (_, i) => {
 })
 fringe.push([958, 2262, 330])
 
-// Keep an immutable copy of each painted crown. Only touch nearby crowns,
-// and erase only the area overlapping a walker behind their ground pivot.
+// Trees of one shape share a painting, so a tall stand costs little to load or
+// keep. A crown gets a canvas of its own only while it is on screen and either
+// parts around a walker behind it or takes the darkness of the ground.
 export function woodland(world: WorldRenderer) {
+  const spare = new Map<number, Phaser.Textures.CanvasTexture[]>()
+  let owned = 0
   const trees = [
     ...pines.map(([x, y, h]) => [projected({ x, y }), h] as const),
     ...fringe.map(([x, y, h]) => [{ x, y }, h] as const),
@@ -50,50 +34,63 @@ export function woodland(world: WorldRenderer) {
     const root = world.place(
       {
         id: 'root' + i,
+        texture: 'trunk-shape' + shape,
         bounds: [-foot, -h, foot * 2, h + 34],
         pivot,
-        paint: (c) =>
-          c.drawImage(
-            shared('trunk' + shape, foot * 2, h + 34, (g) => {
-              g.translate(foot, h)
-              trunk(g, h, shape)
-            }),
-            -foot,
-            -h,
-          ),
+        paint: (c) => {
+          const g = new Raster(foot * 2, h + 34)
+          g.translate(foot, h)
+          trunk(g, h, shape)
+          g.flush(c)
+        },
       },
       feet,
     )
+    const wide = half * 2,
+      high = h + 25
     const { image } = world.place(
       {
         id: 'crown' + i,
-        bounds: [-half, -h - 10, half * 2, h + 25],
+        texture: 'crown-shape' + shape,
+        bounds: [-half, -h - 10, wide, high],
         pivot,
-        paint: (c) =>
-          c.drawImage(
-            shared('crown' + shape, half * 2, h + 25, (g) => {
-              g.translate(half, h + 10)
-              crown(g, h, shape)
-            }),
-            -half,
-            -h - 10,
-          ),
+        paint: (c) => {
+          const g = new Raster(wide, high)
+          g.translate(half, h + 10)
+          crown(g, h, shape)
+          g.flush(c)
+        },
       },
       feet,
     )
-    const texture = image.texture as Phaser.Textures.CanvasTexture
-    let copy: HTMLCanvasElement | undefined
+    const common = image.texture as Phaser.Textures.CanvasTexture
+    let own: Phaser.Textures.CanvasTexture | undefined
+    function release() {
+      if (!own) return
+      image.setTexture(common.key)
+      const list = spare.get(shape)
+      if (list) list.push(own)
+      else spare.set(shape, [own])
+      own = undefined
+      graded = 0
+      for (const m of masks) m.drawn = 0
+    }
     // Crowns above the rim stand in front of the bright sky and lake. Grade
     // them down to the darkness of the ground they grow from.
     const lofty = feet.y - h < 40
     let graded = 0
-    const masks = [
-      { strength: 0, x: 0, y: 0 },
-      { strength: 0, x: 0, y: 0 },
-    ]
+    const masks = [0, 1].map(() => ({
+      strength: 0,
+      x: 0,
+      y: 0,
+      // As last painted, to leave a settled crown alone.
+      drawn: 0,
+      atX: 0,
+      atY: 0,
+    }))
     return (dt: number, actors: Point[], night: number) => {
-      let restore = lofty && Math.abs(night - graded) > 0.02,
-        hideTrunk = false
+      let hideTrunk = false,
+        changed = lofty && Math.abs(night - graded) > 0.02
       for (const [j, actor] of actors.entries()) {
         const mask = masks[j]
         const dx = actor.x - feet.x,
@@ -101,8 +98,7 @@ export function woodland(world: WorldRenderer) {
         const behind = dy > 0 && dy < h + 18 && Math.abs(dx) < half + 26
         if (behind && Math.abs(dx) < girth(h) + 12 && dy < h * 0.7)
           hideTrunk = true
-        if (!behind && !mask.strength) continue
-        restore = true
+        if (!behind && !mask.strength && !mask.drawn) continue
         if (behind) {
           mask.x = half + dx
           mask.y = h + 10 - dy - (j ? 13 : 26)
@@ -110,20 +106,29 @@ export function woodland(world: WorldRenderer) {
         mask.strength +=
           ((behind ? 1 : 0) - mask.strength) * (1 - Math.exp(-dt * 17))
         if (mask.strength < 0.005) mask.strength = 0
+        else if (mask.strength > 0.995) mask.strength = 1
+        changed ||=
+          Math.abs(mask.strength - mask.drawn) > 0.01 ||
+          !mask.strength !== !mask.drawn ||
+          (mask.strength > 0 &&
+            Math.hypot(mask.x - mask.atX, mask.y - mask.atY) >= 1)
       }
       root.image.alpha +=
         ((hideTrunk ? 0.16 : 1) - root.image.alpha) * Math.min(1, dt * 12)
-      if (!restore) return
-      const c = texture.context
-      if (!copy) {
-        copy = document.createElement('canvas')
-        copy.width = c.canvas.width
-        copy.height = c.canvas.height
-        copy.getContext('2d')!.drawImage(c.canvas, 0, 0)
+      if (own && !world.visible(image, 240)) return release()
+      if (!changed || !world.visible(image)) return
+      if (!masks[0].strength && !masks[1].strength && !(lofty && night > 0.02))
+        return release()
+      if (!own) {
+        own =
+          spare.get(shape)?.pop() ??
+          world.canvas('crown-own' + owned++, wide, high)
+        image.setTexture(own.key)
       }
+      const c = own.context
       c.save()
       c.globalCompositeOperation = 'copy'
-      c.drawImage(copy, 0, 0)
+      c.drawImage(common.canvas, 0, 0)
       if (lofty) {
         graded = night
         const top = feet.y - h - 10
@@ -133,10 +138,13 @@ export function woodland(world: WorldRenderer) {
         c.globalCompositeOperation = 'source-atop'
         c.globalAlpha = night * 0.6
         c.fillStyle = fall
-        c.fillRect(0, 0, c.canvas.width, c.canvas.height)
+        c.fillRect(0, 0, wide, high)
       }
       c.globalCompositeOperation = 'destination-out'
       for (const [j, m] of masks.entries()) {
+        m.drawn = m.strength
+        m.atX = m.x
+        m.atY = m.y
         if (!m.strength) continue
         const radius = j ? 48 : 82
         const mask = c.createRadialGradient(m.x, m.y, 0, m.x, m.y, radius)
@@ -148,7 +156,7 @@ export function woodland(world: WorldRenderer) {
         c.fillRect(m.x - radius, m.y - radius, radius * 2, radius * 2)
       }
       c.restore()
-      texture.refresh()
+      own.refresh()
     }
   })
   return (dt: number, player: Point, dog: Point, night: number) => {

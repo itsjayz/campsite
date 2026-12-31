@@ -7,6 +7,7 @@ body {
   display: flow-root;
   width: 100vw;
   height: 100dvh;
+  container-type: size;
 }
 canvas {
   display: block;
@@ -18,11 +19,11 @@ canvas {
 .prompt {
   position: absolute;
   left: 50%;
-  bottom: calc(50% - min(24vw, 42dvh));
+  bottom: calc(50% - min(24cqw, 42cqh));
   transform: translateX(-50%);
   pointer-events: none;
   font:
-    500 clamp(11px, 1.3vw, 18px) Georgia,
+    500 clamp(11px, 1.3cqw, 18px) Georgia,
     serif;
   letter-spacing: 0.055em;
   color: #ffebbd;
@@ -44,7 +45,7 @@ canvas {
   pointer-events: none;
   color: #ffe3ac;
   font:
-    clamp(13px, 1.25vw, 19px) Georgia,
+    clamp(13px, 1.25cqw, 19px) Georgia,
     serif;
 }
 .camp-ui section {
@@ -64,7 +65,7 @@ canvas {
 .pack-list {
   top: 50%;
   transform: translate(-50%, -50%) !important;
-  width: min(22em, 80vw);
+  width: min(22em, 80cqw);
 }
 .pack-list h2 {
   margin: 0.25em 0 0.65em;
@@ -89,9 +90,9 @@ canvas {
   margin: 1.6em 0 0.5em;
 }
 .fire-kit {
-  bottom: calc(50% - min(27vw, 48dvh));
-  width: min(25em, 85vw);
-  font-size: clamp(11px, min(1.23vw, 2.1vh), 18px);
+  bottom: calc(50% - min(27cqw, 48cqh));
+  width: min(25em, 85cqw);
+  font-size: clamp(11px, min(1.23cqw, 2.1cqh), 18px);
   padding: 0.8em 1em !important;
 }
 .ingredients {
@@ -134,32 +135,32 @@ kbd {
   color: #dfd4bd;
 }
 .prompt {
-  max-width: 90vw;
+  max-width: 90cqw;
   box-sizing: border-box;
   white-space: normal;
   width: max-content;
   text-align: center;
 }
-@media (max-aspect-ratio: 1/1) {
+@container (max-aspect-ratio: 1/1) {
   .prompt,
   .fire-kit {
     bottom: auto;
-    top: calc(50% + 28.125vw + 10px);
+    top: calc(50% + 28.125cqw + 10px);
   }
   .prompt {
     padding: 0.6em 1.2em;
   }
 }
-@media (max-height: 310px) {
+@container (max-height: 310px) {
   .pack-list {
     font-size: 11px;
-    max-height: 76dvh;
+    max-height: 76cqh;
     overflow-y: auto;
   }
 }
 .time-note {
   position: absolute;
-  top: calc(50% - min(25vw, 44dvh));
+  top: calc(50% - min(25cqw, 44cqh));
   left: 50%;
   transform: translateX(-50%);
   color: #f6e8ce;
@@ -171,12 +172,12 @@ kbd {
   width: max-content;
 }
 .pack-list {
-  max-height: 82dvh;
+  max-height: 82cqh;
   overflow: auto;
 }
-@media (min-aspect-ratio: 1/1) {
+@container (min-aspect-ratio: 1/1) {
   .prompt.seated {
-    bottom: calc(50% + min(21vw, 37dvh));
+    bottom: calc(50% + min(21cqw, 37cqh));
   }
 }
 .title {
@@ -195,7 +196,7 @@ kbd {
   text-align: center;
   color: #ffe3ac;
   font:
-    clamp(13px, 1.25vw, 19px) Georgia,
+    clamp(13px, 1.25cqw, 19px) Georgia,
     serif;
   text-shadow: 0 1px 4px #06081a;
 }
@@ -245,7 +246,7 @@ kbd {
   pointer-events: none;
 }
 .cracker-box {
-  width: min(41em, 92vw);
+  width: min(41em, 92cqw);
 }
 .cracker-box .ingredients {
   display: grid;
@@ -255,7 +256,7 @@ kbd {
   justify-content: flex-start;
 }
 .kitchen {
-  width: min(32em, 86vw);
+  width: min(32em, 86cqw);
 }
 .kitchen button:disabled {
   opacity: 0.52;
@@ -266,11 +267,11 @@ kbd {
 }
 .camp-ui .guitar-guide {
   top: auto;
-  right: calc(50% - min(48vw, 85dvh));
+  right: calc(50% - min(48cqw, 85cqh));
   left: auto;
-  bottom: calc(50% - min(26.5vw, 47dvh));
+  bottom: calc(50% - min(26.5cqw, 47cqh));
   transform: none;
-  font-size: clamp(10px, min(1.3vw, 2.2vh), 18px);
+  font-size: clamp(10px, min(1.3cqw, 2.2cqh), 18px);
   padding: 0.68em 1em;
   background: #121925e8;
   letter-spacing: 0.03em;
@@ -315,4 +316,347 @@ kbd {
 .frets button:hover {
   background: #34544f;
   border-color: #8cbfb2;
+}
+/* The first paint on phones, while the mountain is drawn. */
+.loading {
+  display: none;
+}
+@media (hover: none) and (pointer: coarse) {
+  .loading {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    color: #f2dec8;
+    font:
+      17px Georgia,
+      serif;
+    letter-spacing: 0.05em;
+  }
+}
+
+/* Touch. Lengths are pixels: a thumb is the same size on every phone. */
+#camp {
+  --sl: env(safe-area-inset-left, 0px);
+  --sr: env(safe-area-inset-right, 0px);
+  --st: env(safe-area-inset-top, 0px);
+  --sb: env(safe-area-inset-bottom, 0px);
+}
+#camp.turned {
+  --sl: env(safe-area-inset-top, 0px);
+  --sr: env(safe-area-inset-bottom, 0px);
+  --st: env(safe-area-inset-right, 0px);
+  --sb: env(safe-area-inset-left, 0px);
+}
+#camp.touch,
+#camp.touch * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#camp.touch .pack-list {
+  touch-action: pan-x pan-y;
+}
+.touch-ui {
+  --main: 78px;
+  --tool: 54px;
+  --l: calc(18px + var(--sl));
+  --r: calc(18px + var(--sr));
+  --b: calc(16px + var(--sb));
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: #ffe3ac;
+  font:
+    12px Georgia,
+    serif;
+}
+.touch-ui [hidden],
+.touch-ui[hidden] {
+  display: none !important;
+}
+.touch-ui button {
+  pointer-events: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: var(--tool);
+  height: var(--tool);
+  border-radius: 50%;
+  border: 1px solid #98826299;
+  background: #141a26a6;
+  color: inherit;
+  font: inherit;
+  line-height: 1.1;
+  text-shadow: 0 1px 2px #0e1021;
+}
+.touch-ui svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.touch-ui button.on {
+  background: #6a4a26cc;
+  border-color: #ffc67e;
+}
+.touch-ui button.down {
+  background: #543e2bee;
+  border-color: #ffc67e;
+}
+.touch-ui button:disabled {
+  opacity: 0.32;
+}
+.touch-ui button:focus-visible {
+  outline: 2px solid #ffd79f;
+  outline-offset: 2px;
+}
+.stick-zone {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 42%;
+  height: calc(100% - 64px - var(--st));
+  pointer-events: auto;
+}
+.stick-base {
+  position: absolute;
+  left: calc(var(--l) + 56px);
+  top: calc(100% - var(--b) - 56px);
+  width: 112px;
+  height: 112px;
+  margin: -56px 0 0 -56px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid #98826280;
+  background: #141a2659;
+  opacity: 0.75;
+}
+.stick-base.held {
+  opacity: 1;
+}
+.stick-base i {
+  position: absolute;
+  inset: 31px;
+  border-radius: 50%;
+  border: 1px solid #c9a873aa;
+  background: #ffe3ac2e;
+}
+.touch-ui .main {
+  position: absolute;
+  right: var(--r);
+  bottom: var(--b);
+}
+.touch-ui .main button {
+  width: var(--main);
+  height: var(--main);
+  border-color: #d3a968;
+  background: #2b2723c9;
+  font-size: 13px;
+}
+.touch-ui .main svg {
+  width: 28px;
+  height: 28px;
+}
+.touch-ui .tools button {
+  position: absolute;
+  font:
+    10px system-ui,
+    sans-serif;
+}
+/* An arc round the large button. */
+.touch-ui .tools button:nth-child(1) {
+  right: calc(var(--r) + 90px);
+  bottom: var(--b);
+}
+.touch-ui .tools button:nth-child(2) {
+  right: calc(var(--r) + 70px);
+  bottom: calc(var(--b) + 62px);
+}
+.touch-ui .tools button:nth-child(3) {
+  right: calc(var(--r) + 6px);
+  bottom: calc(var(--b) + 90px);
+}
+.touch-ui.seated .tools button:nth-child(1) {
+  right: calc(var(--r) + 64px);
+}
+.touch-ui.seated .tools button:nth-child(2) {
+  right: var(--r);
+  bottom: var(--b);
+}
+.near {
+  position: absolute;
+  right: var(--r);
+  bottom: calc(var(--b) + 154px);
+  display: flex;
+  gap: 8px;
+}
+.touch-ui .near button,
+.touch-ui .skip {
+  flex-direction: row;
+  gap: 6px;
+  width: auto;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  font-size: 14px;
+}
+.near svg {
+  width: 20px;
+  height: 20px;
+}
+.seat {
+  position: absolute;
+  left: var(--l);
+  bottom: var(--b);
+  display: flex;
+  gap: 9px;
+}
+.touch-ui .seat button {
+  width: 58px;
+  height: 58px;
+  font:
+    10px system-ui,
+    sans-serif;
+}
+.corner {
+  position: absolute;
+  top: calc(10px + var(--st));
+  right: var(--r);
+  display: flex;
+  gap: 8px;
+}
+.touch-ui .corner button:not(.skip) {
+  width: 44px;
+  height: 44px;
+}
+.notes {
+  position: absolute;
+  right: var(--r);
+  bottom: var(--b);
+  display: flex;
+  gap: 8px;
+}
+.touch-ui .notes button {
+  font-size: 18px;
+}
+
+.touch kbd {
+  display: none;
+}
+.touch .prompt {
+  bottom: calc(18px + var(--sb));
+  top: auto;
+  padding: 0.6em 1.6em;
+  font-size: 14px;
+  max-width: calc(100cqw - 2 * (180px + max(var(--sl), var(--sr))));
+}
+.touch .prompt.seated {
+  bottom: auto;
+  top: calc(60px + var(--st));
+  max-width: 80cqw;
+}
+.touch .time-note {
+  top: calc(20px + var(--st));
+  font-size: 14px;
+  max-width: calc(100cqw - 2 * (178px + var(--sr)));
+  text-align: center;
+}
+.touch .camp-ui .shut {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffe3ac;
+  font:
+    28px/1 Georgia,
+    serif;
+}
+.touch .camp-ui .pack-list,
+.touch .camp-ui .fire-kit {
+  box-sizing: border-box;
+  max-width: calc(100cqw - 24px - 2 * max(var(--sl), var(--sr)));
+  max-height: calc(100cqh - 16px);
+}
+.touch .camp-ui .fire-kit {
+  bottom: calc(12px + var(--sb));
+  top: auto;
+  width: 500px;
+  padding: 12px 56px 12px 14px !important;
+  font-size: 14px;
+}
+.touch .camp-ui .cracker-box {
+  width: 600px;
+}
+.touch .ingredients button {
+  min-height: 50px;
+}
+.touch .pack-list {
+  width: 430px;
+  font-size: 14px;
+  padding: 12px 56px;
+}
+.touch .pack-list h2 {
+  margin: 0.1em 0 0.3em;
+}
+.touch .pack-list p {
+  margin: 0.25em auto;
+}
+.touch .pack-list small {
+  margin-top: 0.8em;
+}
+.touch .pack-list small:first-child {
+  margin-top: 0;
+}
+.touch .pack-list footer,
+.touch .guitar-guide small:empty {
+  display: none;
+}
+.touch .camp-ui .guitar-guide {
+  right: calc(18px + var(--sr));
+  bottom: calc(16px + var(--sb));
+  font-size: 14px;
+  padding: 8px 10px;
+  background: #121925c9;
+}
+.touch .frets {
+  gap: 7px;
+  margin: 7px 0 0;
+}
+.touch .frets button {
+  width: 62px;
+  height: 54px;
+  min-width: 0;
+  justify-content: center;
+  font-size: 17px;
+}
+.touch .title button {
+  min-height: 48px;
+  min-width: 160px;
+}
+@media (hover: none) {
+  .touch .frets button:not(.next):not(.played):hover {
+    background: #222c39;
+    border-color: #645847;
+  }
+}
+/* Keep the hearth in view while choosing what to put on it. */
+#camp.touch .camp-ui .fire-kit {
+  top: calc(var(--st) + 10px);
+  bottom: auto;
 }

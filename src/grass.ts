@@ -23,9 +23,10 @@ const STRIDE = 5
 // so any camera view is one contiguous range of instances.
 function scatter() {
   const cell = 24
-  const tracks = new Map<string, [number, number, number][]>()
+  const tracks = new Map<number, [number, number, number][]>()
+  const cellKey = (a: number, b: number) => (a + 500) * 1000 + b + 500
   const mark = (x: number, y: number, w: number) => {
-    const key = floor(x / cell) + ',' + floor(y / cell)
+    const key = cellKey(floor(x / cell), floor(y / cell))
     const list = tracks.get(key)
     if (list) list.push([x, y, w])
     else tracks.set(key, [[x, y, w]])
@@ -52,7 +53,9 @@ function scatter() {
       b = floor(y / cell)
     for (let i = a - 2; i <= a + 2; i++)
       for (let j = b - 2; j <= b + 2; j++)
-        for (const [u, v, w] of tracks.get(i + ',' + j) ?? []) {
+        for (const [u, v, w] of tracks.get(cellKey(i, j)) ?? []) {
+          const reach = w * 0.8 + 14
+          if (Math.abs(x - u) >= reach) continue
           const d = hypot(x - u, (y - v) / 0.62) - w * 0.8
           if (d < 14) best = min(best, max(0, d / 14))
         }
@@ -99,14 +102,16 @@ function scatter() {
     }
   }
   blades.sort((a, b) => a[1] - b[1])
-  return new Float32Array(blades.flat())
+  const data = new Float32Array(blades.length * STRIDE)
+  blades.forEach((blade, i) => data.set(blade, i * STRIDE))
+  return data
 }
 
 const VERT = `
 layout(location=0) in vec2 corner;
 layout(location=1) in vec4 blade;
 layout(location=2) in float phase;
-uniform vec4 view; uniform float time; uniform vec4 actors; uniform vec3 camp;
+uniform vec4 view; uniform float time, flip; uniform vec4 actors; uniform vec3 camp;
 out vec3 tint;
 float gustAt(vec2 p){
   // Two trains of gusts roll across the slope from the west.
@@ -135,7 +140,7 @@ void main(){
   p.x += lean*h*v*v + corner.x*(1.15*(1.-v)+.22);
   p.y -= h*v*(1.-.3*min(1.,abs(lean))*v);
   vec2 q = (p-view.xy)/view.zw;
-  gl_Position = vec4(q.x*2.-1., 1.-q.y*2., 0., 1.);
+  gl_Position = vec4(q.x*2.-1., (1.-q.y*2.)*flip, 0., 1.);
   float tone = clamp(blade.w,0.,1.);
   vec3 low = mix(vec3(.17,.22,.2), vec3(.27,.26,.2), tone);
   vec3 high = mix(vec3(.38,.45,.29), vec3(.74,.65,.42), tone);
@@ -146,16 +151,64 @@ const FRAG = `in vec3 tint; out vec4 o; void main(){ o = vec4(tint,1.); }`
 
 export type Meadow = ReturnType<typeof grass>
 export const PATCH = { w: 96, h: 56 }
-export function grass(width: number, height: number, zoom: number) {
+let roots: Float32Array | undefined
+// With a shared context the blades go straight into a texture the game can
+// draw. Otherwise they get a canvas of their own to copy from.
+export function grass(
+  width: number,
+  height: number,
+  zoom: number,
+  shared?: { gl: WebGL2RenderingContext; texture: () => WebGLTexture },
+) {
   const canvas = document.createElement('canvas')
   const pw = Math.round(PATCH.w * zoom),
     ph = Math.round(PATCH.h * zoom)
-  canvas.width = width
-  canvas.height = height + ph
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: true })
+  if (!shared) {
+    canvas.width = width
+    canvas.height = height + ph
+  }
+  const gl =
+    shared?.gl ?? canvas.getContext('webgl2', { antialias: true, alpha: true })
   if (!gl) return
+  // Same multisampling as a canvas with antialias on, resolved by a blit.
+  let smooth: WebGLFramebuffer | undefined,
+    flat: WebGLFramebuffer | undefined,
+    samples: WebGLRenderbuffer | undefined
+  function fit(w: number, h: number) {
+    width = w
+    height = h
+    if (!shared || !gl) return
+    smooth ??= gl.createFramebuffer()!
+    flat ??= gl.createFramebuffer()!
+    samples ??= gl.createRenderbuffer()!
+    gl.bindRenderbuffer(gl.RENDERBUFFER, samples)
+    gl.renderbufferStorageMultisample(
+      gl.RENDERBUFFER,
+      Math.min(4, gl.getParameter(gl.MAX_SAMPLES)),
+      gl.RGBA8,
+      w,
+      h + ph,
+    )
+    gl.bindFramebuffer(gl.FRAMEBUFFER, smooth)
+    gl.framebufferRenderbuffer(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.RENDERBUFFER,
+      samples,
+    )
+    gl.bindFramebuffer(gl.FRAMEBUFFER, flat)
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      shared.texture(),
+      0,
+    )
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+  fit(width, height)
   const { p, u } = program(gl, VERT, FRAG)
-  const data = scatter()
+  const data = (roots ??= scatter())
   const count = data.length / STRIDE
   const vao = gl.createVertexArray()
   gl.bindVertexArray(vao)
@@ -209,10 +262,10 @@ export function grass(width: number, height: number, zoom: number) {
     gl!.drawArraysInstanced(gl!.TRIANGLE_STRIP, 0, 7, n)
     drawn += n
   }
-  gl.enable(gl.SCISSOR_TEST)
   return {
     canvas,
     count,
+    resize: fit,
     patch: { w: pw, h: ph },
     get drawn() {
       return drawn
@@ -227,6 +280,12 @@ export function grass(width: number, height: number, zoom: number) {
     ) {
       drawn = 0
       gl.useProgram(p)
+      gl.bindVertexArray(vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, instances)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.disable(gl.BLEND)
+      if (shared) gl.bindFramebuffer(gl.FRAMEBUFFER, smooth!)
+      gl.uniform1f(u('flip'), shared ? -1 : 1)
       gl.uniform1f(u('time'), time)
       const [a, b] = walkers
       gl.uniform4f(u('actors'), a.x, a.y, b.x, b.y)
@@ -242,11 +301,11 @@ export function grass(width: number, height: number, zoom: number) {
         gl.clearColor(0, 0, 0, 0)
         gl.clear(gl.COLOR_BUFFER_BIT)
       }
-      pass(0, ph, width, height)
+      pass(0, shared ? 0 : ph, width, height)
       gl.uniform4f(u('view'), view.x, view.y, view.width, view.height)
       range(view.y - 4, view.y + view.height + 26)
       walkers.forEach((w, i) => {
-        pass(i * pw, 0, pw, ph)
+        pass(i * pw, shared ? height : 0, pw, ph)
         gl.uniform4f(
           u('view'),
           w.x - PATCH.w / 2,
@@ -256,6 +315,15 @@ export function grass(width: number, height: number, zoom: number) {
         )
         range(w.y + 1, w.y + 9)
       })
+      gl.bindVertexArray(null)
+      if (!shared) return
+      gl.disable(gl.SCISSOR_TEST)
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smooth!)
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, flat!)
+      const all = [0, 0, width, height + ph] as const
+      gl.blitFramebuffer(...all, ...all, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     },
   }
 }

@@ -6,6 +6,7 @@ import { escarpment } from './assets/escarpment'
 import { projected, lip, totalDrop, rises } from './elevation'
 import { steps, pathPoint } from './assets/steps'
 import { brush, random } from './pixels'
+import { Raster } from './raster'
 import {
   bounds,
   rim,
@@ -51,20 +52,19 @@ const pick = (colors: string[], v: number) =>
 const backdrop = bounds
 // The lake and range sit on their own canvas, far behind the mountain.
 function distance(
-  c: CanvasRenderingContext2D,
+  target: CanvasRenderingContext2D,
   seed: ReturnType<typeof random>,
 ) {
+  const c = new Raster(bounds.width, bounds.height)
   c.save()
   c.translate(-bounds.x, -bounds.y)
   wilderness(c, bounds.x, bounds.width, seed)
   c.restore()
-  c.drawImage(c.canvas, 0, 1900, bounds.width, 500, 0, 2400, bounds.width, 500)
+  c.copyRows(1900, 2400, 500)
+  c.flush(target)
 }
 function hill(target: CanvasRenderingContext2D) {
-  const terrain = document.createElement('canvas')
-  terrain.width = backdrop.width
-  terrain.height = bounds.height - totalDrop
-  const c = terrain.getContext('2d')!
+  const c = new Raster(backdrop.width, bounds.height - totalDrop)
   const { dot, oval, line } = brush(c),
     r = random(729)
   c.translate(-bounds.x, -bounds.y)
@@ -399,6 +399,10 @@ function hill(target: CanvasRenderingContext2D) {
   }
   escarpment(c)
   gravelRoad(c)
+  const terrain = document.createElement('canvas')
+  terrain.width = c.width
+  terrain.height = c.height
+  c.flush(terrain.getContext('2d')!)
   // Rasterize the ground once at the projected elevations. Props stay
   // upright and use the same projection for their ground contacts.
   target.imageSmoothingEnabled = false
@@ -457,6 +461,8 @@ function hill(target: CanvasRenderingContext2D) {
       )
     }
   }
+  // Release the flat painting before anything else is allocated.
+  terrain.width = terrain.height = 0
   target.save()
   target.translate(-bounds.x, -bounds.y)
   steps(target)

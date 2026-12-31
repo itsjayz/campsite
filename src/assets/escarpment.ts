@@ -1,9 +1,10 @@
 ﻿import { brush, random } from '../pixels'
+import type { Ink } from '../raster'
 import { east, west } from '../trail'
 
 // Layered stone faces descend past the playable edge to a wooded ravine.
 // Clipping to the same rim as movement keeps the grass lip continuous.
-export function escarpment(c: CanvasRenderingContext2D) {
+export function escarpment(c: Ink) {
   const { line, poly, oval, dot } = brush(c),
     r = random(645)
   for (const d of [-1, 1]) {

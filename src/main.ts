@@ -30,12 +30,44 @@ import { crackerShow } from './assets/crackers'
 import { wildlife } from './assets/wildlife'
 import { piece } from './assets/crackers'
 import { skyFlash } from './fireworks'
+import { touch } from './device'
+import { stage as fitStage, goLandscape, canFullscreen } from './layout'
+import { touchControls } from './touchUI'
 
 const foundation = import.meta.env.MODE === 'foundation'
 // Twice the original canvas, showing the same stretch of mountain.
+const camp = document.querySelector<HTMLElement>('#camp')!
+let game: Phaser.Game | undefined
+const layout = fitStage(camp, ({ width, height }) => {
+  game?.scale.setGameSize(width, height)
+  layout.place()
+})
 const screen = foundation
   ? viewport
-  : { width: viewport.width * 2, height: viewport.height * 2 }
+  : touch
+    ? layout.size
+    : { width: viewport.width * 2, height: viewport.height * 2 }
+// One GPU context draws the scene, the grass and the light. Without WebGL2,
+// or room for the panoramas, the game falls back to a plain canvas.
+function gpu() {
+  if (
+    foundation ||
+    new URLSearchParams(location.search).get('renderer') === 'canvas'
+  )
+    return
+  const canvas = document.createElement('canvas')
+  const gl = canvas.getContext('webgl2', {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: true,
+    powerPreference: 'high-performance',
+  })
+  if (!gl) return
+  const room = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+  if (room >= Math.max(bounds.width, bounds.height)) return { canvas, gl }
+}
+const shared = gpu()
 class Camp extends Phaser.Scene {
   private state = new CampState()
   private walk = new Walk()
@@ -90,6 +122,12 @@ class Camp extends Phaser.Scene {
       trailWind(this.walk.player, (value) => {
         gust = value
       }),
+      () => {
+        // The trails, and their gusts, end below the summit meadow.
+        const on = world.view.y + world.view.height > 330
+        if (!on) gust = 0
+        return on
+      },
     )
     world.viewLayer(
       'moon-shade',
@@ -101,6 +139,7 @@ class Camp extends Phaser.Scene {
         world.far,
         () => graded,
       ),
+      () => !graded || this.evening.morning || this.evening.sky.night < 1,
     )
     let showCamp: ReturnType<typeof campsite> | undefined
     const walk = this.walk
@@ -189,6 +228,7 @@ class Camp extends Phaser.Scene {
       'crackers',
       2990,
       crackerShow(crackers, () => this.state.time, hand),
+      () => crackers.live.length > 0,
     )
     let hidden = false
     let snap = false
@@ -242,26 +282,124 @@ class Camp extends Phaser.Scene {
 
     // Blades are drawn on the GPU every frame, then sorted with the sprites:
     // one sheet under everything and a small clump in front of each walker.
-    const blades = grass(screen.width, screen.height, this.cameras.main.zoom)
+    const zoom = this.cameras.main.zoom
+    const renderer = this.renderer as Phaser.Renderer.WebGL.WebGLRenderer
+    const size = () => this.scale.gameSize
+    const patch = {
+      w: Math.round(PATCH.w * zoom),
+      h: Math.round(PATCH.h * zoom),
+    }
+    // Raw drawing has to hand the context back the way Phaser left it.
+    const raw = (draw: () => void) => {
+      if (!shared) return draw()
+      const { gl } = shared
+      renderer.pipelines.clear()
+      draw()
+      // Phaser writes its vertex layout into whichever array is bound.
+      gl.bindVertexArray(null)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.enable(gl.BLEND)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(0, 0, renderer.width, renderer.height)
+      gl.activeTexture(gl.TEXTURE0)
+      renderer.pipelines.rebind()
+    }
+    type Wrapped = Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper
+    let turf: Wrapped | undefined
+    const turfTexture = () => {
+      const { width, height } = size()
+      const { gl } = shared!
+      if (!turf) {
+        const n = gl.NEAREST,
+          e = gl.CLAMP_TO_EDGE
+        turf = renderer.createTexture2D(
+          0,
+          n,
+          n,
+          e,
+          e,
+          gl.RGBA,
+          null as unknown as object,
+          width,
+          height + patch.h,
+          true,
+        )
+      } else {
+        const { wrapS, wrapT, minFilter, magFilter, format } = turf
+        const tall = height + patch.h
+        const blank = null as unknown as HTMLCanvasElement
+        turf.update(
+          blank,
+          width,
+          tall,
+          false,
+          wrapS,
+          wrapT,
+          minFilter,
+          magFilter,
+          format,
+        )
+      }
+      return turf.webGLTexture!
+    }
+    const sow = () =>
+      grass(
+        size().width,
+        size().height,
+        zoom,
+        shared && { gl: shared.gl, texture: turfTexture },
+      )
+    let blades: ReturnType<typeof grass>
+    raw(() => (blades = sow()))
+    const frames = (sheet: Phaser.Textures.Texture) => {
+      const { width, height } = size(),
+        { w, h } = patch
+      for (const [name, x, y, fw, fh] of [
+        ['field', 0, 0, width, height],
+        ['player', 0, height, w, h],
+        ['dog', w, height, w, h],
+      ] as const) {
+        if (sheet.has(name)) sheet.remove(name)
+        sheet.add(name, 0, x, y, fw, fh)
+      }
+    }
     if (blades) {
-      const { width, height } = screen,
-        { w, h } = blades.patch
-      const sheet = this.textures.create(
-        'camp/blades',
-        blades.canvas as unknown as HTMLImageElement,
-        width,
-        height + h,
-      )!
-      sheet.add('field', 0, 0, 0, width, height)
-      sheet.add('player', 0, 0, height, w, h)
-      sheet.add('dog', 0, w, height, w, h)
-      const scale = 1 / this.cameras.main.zoom
-      const [field, ...tufts] = ['field', 'player', 'dog'].map((frame) =>
+      const { width, height } = size()
+      const sheet = shared
+        ? this.textures.addGLTexture('camp/blades', turf!)!
+        : this.textures.create(
+            'camp/blades',
+            blades.canvas as unknown as HTMLImageElement,
+            width,
+            height + patch.h,
+          )!
+      frames(sheet)
+      const names = ['field', 'player', 'dog']
+      const images = names.map((frame) =>
         this.add
           .image(0, 0, 'camp/blades', frame)
           .setOrigin(0)
-          .setScale(scale)
+          .setScale(1 / zoom)
           .setDepth(-1),
+      )
+      const [field, ...tufts] = images
+      const refit = () => {
+        const { width, height } = size()
+        raw(() => {
+          if (shared) turfTexture()
+          blades!.resize(width, height)
+        })
+        const source = sheet.source[0]
+        source.width = width
+        source.height = height + patch.h
+        frames(sheet)
+        images.forEach((image, i) =>
+          image.setTexture('camp/blades', names[i]).setOrigin(0),
+        )
+      }
+      this.scale.on(Phaser.Scale.Events.RESIZE, refit)
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () =>
+        this.scale.off(Phaser.Scale.Events.RESIZE, refit),
       )
       this.drawGrass = () => {
         const v = world.view
@@ -269,7 +407,14 @@ class Camp extends Phaser.Scene {
           { x: number; y: number },
           { x: number; y: number },
         ]
-        blades.draw(v, this.state.time, feet, walk.site && projected(walk.site))
+        raw(() =>
+          blades!.draw(
+            v,
+            this.state.time,
+            feet,
+            walk.site && projected(walk.site),
+          ),
+        )
         field.setPosition(v.x, v.y)
         tufts.forEach((tuft, i) =>
           tuft
@@ -280,43 +425,74 @@ class Camp extends Phaser.Scene {
       }
     }
 
-    const stagePass = post(this.game.canvas)
-    if (!stagePass)
+    let stagePass: ReturnType<typeof post>
+    const relight = () => {
+      stagePass = post(this.game.canvas, shared?.gl)
+      if (shared) stagePass?.resize(size().width, size().height)
+    }
+    raw(relight)
+    if (shared) {
+      // Phones can drop the context in the background. Phaser restores its
+      // own textures. Rebuild ours so the evening carries on.
+      renderer.on(Phaser.Renderer.Events.RESTORE_WEBGL, () => {
+        raw(() => {
+          blades = sow()
+          relight()
+        })
+        world.invalidate()
+      })
+    }
+    this.scale.on(Phaser.Scale.Events.RESIZE, () => {
+      const { width, height } = size()
+      this.cameras.main.setSize(width, height)
+      if (shared) raw(() => stagePass?.resize(width, height))
+      world.resize()
+    })
+    if (!stagePass!)
       world.viewLayer('beam', 3002, (ctx) => {
         if (torch.on && arrival.done)
           torch.paint(ctx, hand(), this.evening.sky.night)
       })
-    if (stagePass) {
+    else {
       graded = true
+      if (touch && shared)
+        this.ease = () => {
+          stagePass!.detail = size().width * size().height
+        }
       const render = () => {
+        if (shared?.gl.isContextLost()) return
         const { night, deep, seconds } = this.evening.sky
         const time = this.state.time
         const at = hand()
         const show = crackers.lights(time, at)
         const sky = skyFlash(seconds)
         const ready = !arrival.waiting
-        stagePass.render(
-          ready
-            ? [...lamplight(walk, this.state, torch, at, time), ...show.lamps]
-            : [],
-          {
+        const lamps = ready
+          ? [...lamplight(walk, this.state, torch, at, time), ...show.lamps]
+          : []
+        const flash = [0, 1, 2].map((i) => sky[i] + show.flash[i]) as [
+          number,
+          number,
+          number,
+        ]
+        raw(() =>
+          stagePass!.render(lamps, {
             camper: walk.seated && showCamp ? showCamp.rider : person.image,
             view: world.view,
             night,
             deep,
             time,
-            flash: [0, 1, 2].map((i) => sky[i] + show.flash[i]) as [
-              number,
-              number,
-              number,
-            ],
-          },
+            flash,
+          }),
         )
       }
+      const begin = () => stagePass!.begin()
+      if (shared) renderer.on(Phaser.Renderer.Events.PRE_RENDER_CLEAR, begin)
       this.game.events.on(Phaser.Core.Events.POST_RENDER, render)
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
         this.game.events.off(Phaser.Core.Events.POST_RENDER, render)
-        stagePass.canvas.remove()
+        if (shared) renderer.off(Phaser.Renderer.Events.PRE_RENDER_CLEAR, begin)
+        else stagePass!.canvas.remove()
       })
     }
     ui.hold(true)
@@ -325,6 +501,7 @@ class Camp extends Phaser.Scene {
     const enter = () => {
       if (!arrival.waiting) return
       this.ambience.unlock()
+      if (touch) void goLandscape()
       arrival.begin()
       this.evening.arrive()
       this.ambience.arrival()
@@ -359,6 +536,7 @@ class Camp extends Phaser.Scene {
         if (e.code === 'KeyH') {
           hidden = !hidden
           ui.clean(hidden)
+          pad?.clean(hidden)
           return
         }
         const reset = stageTake(e.code, {
@@ -391,20 +569,25 @@ class Camp extends Phaser.Scene {
         }
         return
       }
-      if (e.code === 'KeyM') {
+      if (arrival.waiting && /^(Enter|Space|KeyE)$/.test(e.code))
+        e.preventDefault()
+      if (arrival.done) this.keys.add(e.code)
+      press(e.code)
+    })
+    // Keys and touch buttons share every action.
+    const press = (code: string) => {
+      this.ambience.unlock()
+      if (code === 'KeyM') {
         this.ambience.toggle()
         ui.sound(this.ambience.muted)
       }
       if (!arrival.done) {
-        if (arrival.waiting && /^(Enter|Space|KeyE)$/.test(e.code)) {
-          e.preventDefault()
-          enter()
-        } else if (arrival.playing && e.code === 'Escape') finish(true)
+        if (arrival.waiting && /^(Enter|Space|KeyE)$/.test(code)) enter()
+        else if (arrival.playing && code === 'Escape') finish(true)
         return
       }
-      this.keys.add(e.code)
-      if (e.code === 'KeyT') torch.toggle()
-      if (e.code === 'KeyP' && !this.state.panel && !actions.busy) {
+      if (code === 'KeyT') torch.toggle()
+      if (code === 'KeyP' && !this.state.panel && !actions.busy) {
         if (walk.fetch) return
         walk.stand()
         actions.anchor = undefined
@@ -412,10 +595,10 @@ class Camp extends Phaser.Scene {
         else this.state.say('Try fetch in an open clearing.')
         return
       }
-      if (strum(e.code)) return
+      if (strum(code)) return
       const choosing = !!this.state.panel
-      ui.key(e.code)
-      const n = /^Digit[1-5]$/.test(e.code) ? Number(e.code.slice(-1)) - 1 : -1
+      ui.key(code)
+      const n = /^Digit[1-5]$/.test(code) ? Number(code.slice(-1)) - 1 : -1
       if (
         !choosing &&
         n >= 0 &&
@@ -424,7 +607,24 @@ class Camp extends Phaser.Scene {
         this.state.play(n)
       )
         this.ambience.note(this.state.instrument, n)
-    })
+    }
+    const pad = touch
+      ? touchControls({
+          state: this.state,
+          walk,
+          actions,
+          torch,
+          press,
+          nearRocket: () => !walk.seated && crackers.canReach(walk.player),
+          muted: () => this.ambience.muted,
+          fullscreen: canFullscreen()
+            ? () => {
+                if (document.fullscreenElement) void document.exitFullscreen()
+                else void goLandscape()
+              }
+            : undefined,
+        })
+      : undefined
     key.on('keyup', (e: KeyboardEvent) => this.keys.delete(e.code))
     const clear = () => {
       this.keys.clear()
@@ -438,11 +638,17 @@ class Camp extends Phaser.Scene {
       document.removeEventListener('visibilitychange', this.ambience.visibility)
       this.ambience.destroy()
       ui.destroy()
+      pad?.destroy()
     })
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.ambience.unlock()
       if (pointer.event.target !== this.game.canvas) return
       if (arrival.waiting) return enter()
+      // On a phone the buttons act. A stray tap only closes a panel.
+      if (touch) {
+        if (this.state.panel) this.state.panel = null
+        return
+      }
       if (arrival.playing) return finish(true)
       if (actions.busy) return
       if (this.state.panel) this.state.panel = null
@@ -460,6 +666,7 @@ class Camp extends Phaser.Scene {
     const stage = (dt: number) => {
       arrival.update(dt)
       ride.moveTo(arrival.bikeFeet)
+      pad?.update(arrival.waiting ? 'title' : 'arrival')
       if (arrival.done) return finish(false)
       showForage(projected(walk.player), false)
       // The title rests on the lake and peaks, then cuts to the pull-off.
@@ -517,8 +724,14 @@ class Camp extends Phaser.Scene {
     this.drawWalk = (dt) => {
       if (!arrival.done) return stage(dt)
       if (!walk.seated) this.state.instrument = null
-      const x = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
-      const y = held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp')
+      const x =
+        held('KeyD', 'ArrowRight') -
+        held('KeyA', 'ArrowLeft') +
+        (pad?.stick.x ?? 0)
+      const y =
+        held('KeyS', 'ArrowDown') -
+        held('KeyW', 'ArrowUp') +
+        (pad?.stick.y ?? 0)
       for (let remaining = dt; remaining > 0; remaining -= 1 / 60) {
         const step = Math.min(remaining, 1 / 60)
         if (actions.gesture === 'rocket' || actions.gesture === 'match')
@@ -566,6 +779,7 @@ class Camp extends Phaser.Scene {
       torch.update(dt, p.heading)
       this.ambience.crackers(crackers.update(this.state.time), feet.x)
       ui.update()
+      pad?.update('play')
     }
     this.drawWalk(0)
     expose({
@@ -583,7 +797,19 @@ class Camp extends Phaser.Scene {
       scene: this,
     })
   }
+  // On a phone that cannot keep up, send fewer pixels to the screen. The art
+  // itself is always drawn at its full 720 lines.
+  private slow = 0
+  private ease?: () => void
+  private pace(ms: number) {
+    if (!this.ease || ms > 250) return
+    this.slow = Math.max(0, this.slow + (ms > 24 ? 1 : -1.5))
+    if (this.slow < 90) return
+    this.ease()
+    this.ease = undefined
+  }
   update(_: number, ms: number) {
+    this.pace(ms)
     const dt = Math.min(80, ms) / 1000
     this.evening.update()
     this.state.update(dt, this.walk.player)
@@ -592,17 +818,36 @@ class Camp extends Phaser.Scene {
     this.drawGrass?.()
   }
 }
-new Phaser.Game({
-  type: Phaser.CANVAS,
+const config: Phaser.Types.Core.GameConfig = {
+  type: shared ? Phaser.WEBGL : Phaser.CANVAS,
+  ...(shared && {
+    canvas: shared.canvas,
+    context: shared.gl as unknown as CanvasRenderingContext2D,
+  }),
   parent: 'camp',
   ...screen,
   pixelArt: true,
   roundPixels: true,
   audio: { noAudio: true },
-  scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-    fullscreenTarget: 'camp',
-  },
+  // Fast phone screens refresh at 120 Hz. Twice the heat, no visible gain.
+  ...(touch && { fps: { limit: 95 } }),
+  scale: touch
+    ? { mode: Phaser.Scale.NONE, fullscreenTarget: 'camp' }
+    : {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+        fullscreenTarget: 'camp',
+      },
   scene: Camp,
-})
+  callbacks: {
+    postBoot: (g) => {
+      if (touch) layout.place(g.canvas)
+    },
+  },
+}
+// Let the page paint its first words before the hillside is drawn.
+requestAnimationFrame(() =>
+  setTimeout(() => {
+    game = new Phaser.Game(config)
+  }),
+)
